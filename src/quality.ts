@@ -93,7 +93,29 @@ const medium: Quality = {
   camera: false,
 };
 
-/** Phones and tablets. */
+/** Recent iPhones, tuned for the 15 Pro Max: a small picture, so more can go into each part of it. */
+const handheld: Quality = {
+  ...ultra,
+  farRadius: 135,
+  bands: [
+    { detail: 0, until: 1.2 },
+    { detail: 1, until: 3 },
+    { detail: 2, until: 8 },
+    { detail: 3, until: 18 },
+  ],
+  casters: [{ detail: 3, until: 16 }],
+  variants: 4,
+  shadowRadius: 16,
+  shadowMap: 1536,
+  cascades: false,
+  sky: 768,
+  grass: 22000,
+  grassTile: 18,
+  petals: 1800,
+  minPixelRatio: 1.2,
+};
+
+/** Other phones and tablets. */
 const light: Quality = {
   ...medium,
   farRadius: 100,
@@ -111,12 +133,21 @@ const light: Quality = {
   maxPixelRatio: 1.5,
 };
 
-export const LEVELS = { ultra, high, medium, light };
+export const LEVELS = { ultra, high, medium, handheld, light };
 export type Level = keyof typeof LEVELS;
 
 const FASTEST =
   /RTX (3080|3090|40[789]0|50[789]0|A[4-6]000)|RX (6[89]\d\d|7[89]\d\d|90\d\d)|Apple M\d+ (Max|Ultra)/i;
 const SHARED = /intel|uhd graphics|iris|radeon\(tm\) graphics|vega \d+ graphics|swiftshader|llvmpipe|basic render/i;
+
+/**
+ * Safari hides which chip an iPhone has, but the screen gives it away: these
+ * heights in points only came with the A16 and later.
+ */
+function isRecentIphone(): boolean {
+  const tall = Math.max(screen.width, screen.height);
+  return /iPhone/.test(navigator.userAgent) && devicePixelRatio === 3 && [852, 874, 912, 932, 956].includes(tall);
+}
 
 /** Reads the name of the graphics card. Null when the browser has no WebGL 2. */
 function graphicsCard(): string | null {
@@ -128,11 +159,11 @@ function graphicsCard(): string | null {
   return name;
 }
 
-/** Suits the detail to the machine. Adding ?detail=ultra, high, medium or light to the address overrides it. */
+/** Suits the detail to the machine. Adding ?detail=ultra (or another level) to the address overrides it. */
 export function pickLevel(touch: boolean): Level {
   const asked = new URLSearchParams(location.search).get('detail');
   if (asked && asked in LEVELS) return asked as Level;
-  if (touch) return 'light';
+  if (touch) return isRecentIphone() ? 'handheld' : 'light';
   const card = graphicsCard() ?? '';
   if (FASTEST.test(card)) return 'ultra';
   return SHARED.test(card) && !/arc/i.test(card) ? 'medium' : 'high';

@@ -49,6 +49,8 @@ export class Visitor {
       if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
       this.turnBy(e.movementX * LOOK, e.movementY * LOOK);
     });
+    // Keeps Safari from reading a drag off the left edge as "go back".
+    surface.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
     surface.addEventListener('pointerdown', this.onPointerDown);
     surface.addEventListener('pointermove', this.onPointerMove);
     surface.addEventListener('pointerup', this.onPointerEnd);

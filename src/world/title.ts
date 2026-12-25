@@ -64,13 +64,17 @@ export class Title {
     );
   }
 
-  /** Stands the title in front of the camera, sized to suit the window. */
-  place(camera: PerspectiveCamera, yaw: number): void {
+  /**
+   * Stands the title in front of the camera, sized to suit the window. `aside`
+   * moves it to the right, as a fraction of the width of the view.
+   */
+  place(camera: PerspectiveCamera, yaw: number, aside: number): void {
     const viewHeight = 2 * DISTANCE * Math.tan((camera.fov * Math.PI) / 360);
     const viewWidth = viewHeight * camera.aspect;
     const width = Math.min(viewWidth * 0.84, viewHeight * 0.92);
-    const x = camera.position.x - Math.sin(yaw) * DISTANCE;
-    const z = camera.position.z - Math.cos(yaw) * DISTANCE;
+    const right = viewWidth * aside;
+    const x = camera.position.x - Math.sin(yaw) * DISTANCE + Math.cos(yaw) * right;
+    const z = camera.position.z - Math.cos(yaw) * DISTANCE - Math.sin(yaw) * right;
     this.mesh.position.set(x, heightAt(x, z) + 0.3, z);
     this.mesh.rotation.y = yaw;
     this.mesh.scale.set(width, width / this.aspect, 1);

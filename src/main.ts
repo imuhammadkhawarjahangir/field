@@ -37,7 +37,9 @@ async function open(): Promise<void> {
   visitor.aim(garden.camera);
 
   const title = new Title('Field', 'Young Serif');
-  title.place(garden.camera, facing);
+  // On a phone held sideways the words sit beside the title, not below it.
+  const placeTitle = () => title.place(garden.camera, facing, innerHeight < 480 ? 0.2 : 0);
+  placeTitle();
   garden.scene.add(title.mesh);
   let titleOpacity = 1;
   let visited = false;
@@ -68,7 +70,7 @@ async function open(): Promise<void> {
 
   addEventListener('resize', () => {
     garden.resize();
-    if (!visited) title.place(garden.camera, facing);
+    if (!visited) placeTitle();
   });
 
   enter.addEventListener('click', () => {

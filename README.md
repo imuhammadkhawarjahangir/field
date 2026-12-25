@@ -29,7 +29,8 @@ The garden is drawn by the computer or phone that opens the page, not by the one
 | `ultra` | RTX 3080 and up, and similar | The finest flowers and leaves, long shadows, 130,000 tufts of grass |
 | `high` | Other graphics cards | A camera pass: crevice shading, sun glow, close-up blur; surface normals and reflections |
 | `medium` | Built-in graphics | |
-| `light` | Phones and tablets | |
+| `handheld` | iPhone 14 Pro and later | The camera pass and surface detail, over a smaller area |
+| `light` | Other phones and tablets | |
 
 Add `?detail=ultra` (or any other level) to the address to choose one yourself. Sharpness drops a little on its own if frames run long.
 

@@ -37,6 +37,7 @@ body {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   opacity: 0;
   transition: opacity 1.4s ease-out;
 }
@@ -48,9 +49,9 @@ body {
 #gate {
   position: fixed;
   inset: auto 0 0;
-  padding: 9rem max(var(--gap), env(safe-area-inset-right)) max(var(--gap), env(safe-area-inset-bottom))
+  padding: 5rem max(var(--gap), env(safe-area-inset-right)) max(var(--gap), env(safe-area-inset-bottom))
     max(var(--gap), env(safe-area-inset-left));
-  background: linear-gradient(transparent, rgb(20 33 15 / 0.42) 45%, rgb(20 33 15 / 0.8));
+  background: linear-gradient(transparent, rgb(20 33 15 / 0.42) 5rem, rgb(20 33 15 / 0.8));
   pointer-events: none;
 }
 
@@ -65,10 +66,14 @@ body {
 }
 
 #lead {
-  max-width: 26ch;
+  max-width: 30ch;
   margin: 0 0 1.25rem;
-  font: 400 clamp(1.5rem, 1.1rem + 1.6vw, 2.25rem) / 1.2 'Young Serif', Georgia, serif;
+  font: 400 clamp(1.25rem, 0.95rem + 1.6vw, 2.25rem) / 1.2 'Young Serif', Georgia, serif;
   text-wrap: balance;
+}
+
+#lead span {
+  display: block;
 }
 
 #controls {
@@ -130,6 +135,21 @@ button:disabled {
   }
   .with-touch {
     display: inline;
+  }
+}
+
+/* A phone held sideways. */
+@media (max-height: 480px) {
+  #gate {
+    padding-top: 2rem;
+  }
+  #lead {
+    margin-bottom: 1rem;
+    font-size: 1.25rem;
+  }
+  #controls {
+    max-width: 34ch;
+    margin-top: 0.875rem;
   }
 }
 
