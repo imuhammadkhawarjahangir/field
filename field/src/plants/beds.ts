@@ -14,8 +14,8 @@ import {
   type ShaderMaterial,
   type WebGLRenderer,
 } from 'three';
-import { heightAt, hash, isEmperor, PALETTE, PATH_HALF_WIDTH, pathDistance, varietyAt } from '../world/terrain';
-import { buildBush } from './bush';
+import { hasBorder, heightAt, hash, kindOf, LAVENDER, PALETTE, PATH_HALF_WIDTH, pathDistance, varietyAt, type Kind } from '../world/terrain';
+import { buildPlant } from './bush';
 import { bakeImpostors } from './impostor';
 import { castOnly, distantBushMaterial, plantDepthMaterial, plantMaterial, type Window4 } from './materials';
 import type { Detail } from './rose';
@@ -43,8 +43,26 @@ export interface FieldQuality {
   bands: Band[];
   /** Models used to cast shadows. The last one reaches the edge of the shadows. */
   casters: Band[];
-  /** How many different bushes there are. The first half are garden roses, the rest Emperors. */
-  variants: number;
+  /** How many different shapes there are of each kind of plant. */
+  variants: Record<Kind, number>;
+}
+
+/** Every shape in the field, kind after kind, so that a shape has one number. */
+class Catalogue {
+  readonly shapes: { kind: Kind; variant: number }[] = [];
+  private readonly first = {} as Record<Kind, number>;
+
+  constructor(private readonly variants: Record<Kind, number>) {
+    for (const kind of Object.keys(variants) as Kind[]) {
+      this.first[kind] = this.shapes.length;
+      for (let variant = 0; variant < variants[kind]; variant++) this.shapes.push({ kind, variant });
+    }
+  }
+
+  /** The number of one of a kind's shapes, chosen by a random whole number. */
+  pick(kind: Kind, lot: number): number {
+    return this.first[kind] + (lot % this.variants[kind]);
+  }
 }
 
 /** Everything planted in one square of the field. Pooled and replanted as the visitor moves. */
@@ -85,12 +103,13 @@ class ModelSet {
   constructor(
     shapes: BufferGeometry[],
     material: ShaderMaterial,
-    private readonly capacity: number,
+    private readonly capacities: number[],
     readonly from: number,
     readonly until: number,
   ) {
     this.counts = new Int32Array(shapes.length);
-    this.meshes = shapes.map((shape) => {
+    this.meshes = shapes.map((shape, i) => {
+      const capacity = capacities[i];
       const mesh = new InstancedMesh(shape, material, capacity);
       mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
       mesh.frustumCulled = false;
@@ -105,7 +124,7 @@ class ModelSet {
 
   add(bed: Bed, variant: number, index: number): void {
     const slot = this.counts[variant];
-    if (slot >= this.capacity) return;
+    if (slot >= this.capacities[variant]) return;
     this.counts[variant]++;
     const { instanceMatrix, instanceColor } = this.meshes[variant];
     const to = instanceMatrix.array;
@@ -143,22 +162,27 @@ export class RoseField {
   private readonly casters: ModelSet[] = [];
   private readonly frustum = new Frustum();
 
+  private readonly catalogue: Catalogue;
+
   constructor(renderer: WebGLRenderer, private readonly quality: FieldQuality) {
-    const { bands, casters, variants, farRadius } = quality;
+    const { bands, casters, farRadius } = quality;
+    this.catalogue = new Catalogue(quality.variants);
+    const list = this.catalogue.shapes;
     const shapes = new Map<Detail, BufferGeometry[]>();
     const shapesAt = (detail: Detail) => {
       let made = shapes.get(detail);
       if (!made) {
-        made = Array.from({ length: variants }, (_, v) =>
-          v < variants / 2 ? buildBush('garden', v, detail) : buildBush('emperor', v - variants / 2, detail),
-        );
+        made = list.map(({ kind, variant }) => buildPlant(kind, variant, detail));
         shapes.set(detail, made);
       }
       return made;
     };
-    /** Room for the bushes in a ring, given that at most `share` of it is in view, all of one kind. */
+    /** Room for each shape in a ring, given that at most `share` of it is in view, all of one kind. */
     const room = (from: number, until: number, share: number) =>
-      Math.ceil(((Math.PI * (until * until - from * from) * DENSITY * share) / (variants / 2)) * 1.5) + 24;
+      list.map(
+        ({ kind }) =>
+          Math.ceil(((Math.PI * (until * until - from * from) * DENSITY * share) / quality.variants[kind]) * 1.5) + 24,
+      );
 
     let from = 0;
     bands.forEach(({ detail, until }, order) => {
@@ -188,7 +212,7 @@ export class RoseField {
 
     const { atlas, facing } = bakeImpostors(renderer, shapesAt(Math.min(1, bands[0].detail) as Detail));
     this.cardFrom = from - fadeAt(from);
-    this.cardMaterial = distantBushMaterial(atlas, facing, variants, [
+    this.cardMaterial = distantBushMaterial(atlas, facing, list.length, [
       this.cardFrom,
       from,
       farRadius - 24,
@@ -246,11 +270,11 @@ export class RoseField {
   }
 
   private plant(cx: number, cz: number): void {
-    const bed = this.spareBeds.pop() ?? new Bed(this.card, this.cardMaterial, this.quality.variants);
+    const bed = this.spareBeds.pop() ?? new Bed(this.card, this.cardMaterial, this.catalogue.shapes.length);
     bed.key = `${cx},${cz}`;
     bed.cx = cx;
     bed.cz = cz;
-    fillBed(bed, this.quality.variants);
+    fillBed(bed, this.catalogue);
     this.beds.set(bed.key, bed);
     this.group.add(bed.mesh);
   }
@@ -283,7 +307,7 @@ export class RoseField {
     near.sort((a, b) => a.d - b.d);
     for (const { bed } of near) {
       const m = bed.matrices.array;
-      for (let v = 0; v < this.quality.variants; v++) {
+      for (let v = 0; v < this.catalogue.shapes.length; v++) {
         for (let i = bed.starts[v]; i < bed.starts[v + 1]; i++) {
           const x = m[i * 16 + 12];
           const z = m[i * 16 + 14];
@@ -312,7 +336,8 @@ const tint = new Color();
 const UP = new Vector3(0, 1, 0);
 const planned = new Float32Array(CAPACITY * 9);
 
-function fillBed(bed: Bed, variants: number): void {
+function fillBed(bed: Bed, catalogue: Catalogue): void {
+  const variants = catalogue.shapes.length;
   let n = 0;
   const counts = new Int32Array(variants);
   for (let j = 0; j < ROWS; j++) {
@@ -324,18 +349,21 @@ function fillBed(bed: Bed, variants: number): void {
       const x = ((gx + 0.15 + (0.7 * (h & 1023)) / 1023) / ROWS) * BED;
       const z = ((gz + 0.15 + (0.7 * ((h >>> 10) & 1023)) / 1023) / ROWS) * BED;
       const clear = pathDistance(x, z) - PATH_HALF_WIDTH;
-      if (clear < 0.42) continue;
-      // Bushes stay lower beside the path so the field shows over them.
-      const edge = Math.min(1, (clear - 0.42) / 2);
-      const scale = (0.76 + 0.2 * edge) * (0.85 + (0.32 * (h2 & 255)) / 255);
+      const border = clear > 0.1 && clear < 0.66 && hasBorder(x, z);
+      if (clear < 0.42 && !border) continue;
       // Look the variety up slightly off position, so neighbouring drifts mingle.
       const spreadX = (((h2 >>> 8) & 255) / 255 - 0.5) * 6;
       const spreadZ = (((h2 >>> 16) & 255) / 255 - 0.5) * 6;
       const vary = ((h2 >>> 24) & 255) / 255;
       const variety = varietyAt(x + spreadX, z + spreadZ);
-      const kinds = variants / 2;
-      const variant = ((h >>> 20) % kinds) + (isEmperor(variety) ? kinds : 0);
-      tint.copy(PALETTE[variety]);
+      const kind = border ? 'lavender' : kindOf(variety);
+      const variant = catalogue.pick(kind, h >>> 20);
+      tint.copy(border ? LAVENDER : PALETTE[variety]);
+
+      // Roses stay lower beside the path so the field shows over them.
+      const edge = Math.min(1, Math.max(0, clear - 0.42) / 2);
+      const grown = kind === 'lavender' ? 1.02 : kind === 'tulip' ? 0.98 : 0.76 + 0.2 * edge;
+      const scale = grown * (0.85 + (0.32 * (h2 & 255)) / 255);
       tint.multiplyScalar(0.86 + 0.24 * vary);
 
       planned.set([x, z, scale, variant, (h >>> 4) & 1023, tint.r, tint.g, tint.b, vary], n * 9);

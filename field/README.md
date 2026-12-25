@@ -50,8 +50,8 @@ Add `?detail=ultra` (or any other level) to the address to choose one yourself. 
 
 Built with [Three.js](https://threejs.org), TypeScript and Vite. The plants are generated in code and textured with public domain photographs, listed in `public/textures/CREDITS.md`.
 
-- `src/world/terrain.ts` decides the height of the ground, where paths run and which variety grows where. It exists in TypeScript and GLSL, and the two must match. Rose colours are the `VARIETIES` list.
-- `src/plants/rose.ts` builds a bloom petal by petal, plus leaves, canes and thorns. `bush.ts` and `arch.ts` assemble them.
+- `src/world/terrain.ts` decides the height of the ground, where paths run and which variety grows where. It exists in TypeScript and GLSL, and the two must match. Flower colours are the `ROSES` and `ACCENTS` lists.
+- `src/plants/rose.ts` builds a bloom petal by petal, plus leaves, canes and thorns. `emperor.ts` is the large red rose, and `bush.ts` and `arch.ts` assemble them. `tulip.ts`, `lavender.ts` and `src/world/daisies.ts` are the other flowers.
 - `src/plants/beds.ts` plants the field around the visitor. Near bushes are models at several levels of detail; far ones are cards photographed from the same models by `impostor.ts`.
 - `src/shaders/common.ts` holds the light, haze, wind and film response that every material shares.
 - `src/world/sky.ts` projects the photographed sky, which also lights the plants and colours the haze.

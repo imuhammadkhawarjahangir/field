@@ -2,16 +2,26 @@ import { BufferGeometry, Vector3 } from 'three';
 import { PlantBuilder } from './builder';
 import { addEmperorBloom } from './emperor';
 import { between, random } from './random';
+import type { Kind } from '../world/terrain';
+import { buildLavender } from './lavender';
 import { addBloom, addLeaf, addThorn, addTube, pointOn, tangentOn, type Curve, type Detail } from './rose';
+import { buildTulips } from './tulip';
 
-/** Garden roses are bushy with clusters of cupped flowers. Emperors carry one large bloom on each tall stem. */
-export type Kind = 'garden' | 'emperor';
+/** One plant of any kind. A variant keeps its shape at every detail. */
+export function buildPlant(kind: Kind, variant: number, detail: Detail): BufferGeometry {
+  if (kind === 'tulip') return buildTulips(variant, detail);
+  if (kind === 'lavender') return buildLavender(variant, detail);
+  return buildBush(kind, variant, detail);
+}
 
-/** One rose bush, about a metre tall. A variant keeps its shape at every detail. */
-export function buildBush(kind: Kind, variant: number, detail: Detail): BufferGeometry {
+/**
+ * One rose bush, about a metre tall. Garden roses are bushy with clusters of
+ * cupped flowers. Emperors carry one large bloom on each tall stem.
+ */
+function buildBush(kind: Kind, variant: number, detail: Detail): BufferGeometry {
   const emperor = kind === 'emperor';
   const b = new PlantBuilder();
-  const r = random((emperor ? 5003 : 9001) + variant * 77);
+  const r = random({ garden: 9001, emperor: 5003, tipped: 1409, tulip: 0, lavender: 0 }[kind] + variant * 77);
   const canes = 9 + (variant % 3);
   const sides = [7, 5, 3, 3][detail];
   const segments = [7, 5, 2, 1][detail];
@@ -38,6 +48,7 @@ export function buildBush(kind: Kind, variant: number, detail: Detail): BufferGe
         radius: size * (blown ? 1.08 : 1),
         open,
         blown,
+        tipped: kind === 'tipped',
         age: blown ? between(r, 0.4, 1) : Math.max(0, r() - 0.6),
         ao: 0.4 + 0.6 * lightAt(center.y),
         flex: center.y,

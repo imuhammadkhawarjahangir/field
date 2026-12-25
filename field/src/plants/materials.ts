@@ -70,6 +70,10 @@ vec3 petalColor(vec3 color, float tone, vec2 uv, float age) {
   float spot = tone * 1.16;
   color = pow(color, vec3(1.0 + (1.0 - spot) * 1.1)) * spot * spot;
   color = mix(color, mix(color, vec3(0.9, 0.82, 0.5), 0.55), smoothstep(0.34, 0.02, uv.y));
+  if (age < 0.0) {
+    float tip = smoothstep(0.5, 1.02, uv.y + abs(uv.x - 0.5) * 0.35 + (tone - 0.86) * 0.8);
+    return mix(color, vec3(0.78, 0.075, 0.2) * dot(color, vec3(0.36)), tip * 0.88);
+  }
   float rim = smoothstep(0.62, 1.0, uv.y + (tone - 0.86) * 1.4 + abs(uv.x - 0.5) * 0.24);
   return mix(color, color * vec3(0.62, 0.42, 0.26) + vec3(0.03, 0.018, 0.006), age * rim * 0.75);
 }
@@ -150,13 +154,13 @@ export function plantMaterial(lod: Window4): ShaderMaterial {
 
         float face = gl_FrontFacing ? 1.0 : -1.0;
         vec3 n = normalize(vNormalW) * face;
-        vec3 albedo = vColor;
+        vec3 albedo = max(vColor, 0.0);
         float rough = 0.7;
         float velvet = 0.0;
         vec2 slope = vec2(0.0);
         if (kind == 1) {
           vec3 map = texture2D(uPetal, uv).rgb;
-          albedo = petalColor(vColor, map.r, uv, vInfo.w);
+          albedo = petalColor(albedo, map.r, uv, vInfo.w);
           slope = (map.gb * 2.0 - 1.0) * 1.7;
           rough = 0.62;
           velvet = 1.0;
@@ -184,7 +188,7 @@ export function plantMaterial(lod: Window4): ShaderMaterial {
         float d = length(v);
         v /= d;
         rough = mix(rough, 0.9, smoothstep(3.0, 22.0, d));
-        float sun = sunShadow(vWorld, mix(0.22, 0.95, vInfo.x * vInfo.x)) * vInfo.z;
+        float sun = sunShadow(vWorld, mix(0.22, 0.95, clamp(vInfo.x * vInfo.x, 0.0, 1.0))) * vInfo.z;
         vec3 color = lightFoliage(albedo, n, v, vInfo.x, sun, vInfo.y, rough, velvet, 1.0 - smoothstep(4.0, 18.0, d));
         gl_FragColor = vec4(applyHaze(color, vWorld), alpha);
         ${OUTPUT_GLSL}
@@ -230,6 +234,10 @@ const leafMean = (IMPOSTOR_LEAF[0] + IMPOSTOR_LEAF[1] + IMPOSTOR_LEAF[2]) / 3;
 
 /** Width and height in metres of the square each bush is photographed in. */
 export const IMPOSTOR_SIZE = 1.56;
+/** How many plants stand side by side in the picture they are taken from. */
+export const IMPOSTOR_COLUMNS = 4;
+/** Height of a row there, with clear air at the top so the small copies do not run into the row above. */
+export const IMPOSTOR_ROW = 1.3;
 
 /**
  * Photographs a bush for use far away. The first picture holds petal brightness,
@@ -328,7 +336,7 @@ export function distantBushMaterial(atlas: Texture, facing: Texture, variants: n
         vWorld = world;
         vTint = instanceColor;
         vShade = cloudShade(origin.xz);
-        vUv = vec2((aVariant + 0.5 + position.x * flip) / VARIANTS, position.y);
+        vUv = (vec2(mod(aVariant, COLUMNS), floor(aVariant / COLUMNS)) * vec2(1.0, ROW) + vec2(0.5 + position.x * flip, position.y)) / vec2(COLUMNS, ROWS * ROW);
         gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
       }
     `,
@@ -372,7 +380,9 @@ export function distantBushMaterial(atlas: Texture, facing: Texture, variants: n
     `,
     defines: {
       ...('DIRECT' in shaderSwitches ? { DIRECT: '' } : {}),
-      VARIANTS: variants.toFixed(1),
+      COLUMNS: IMPOSTOR_COLUMNS.toFixed(1),
+      ROW: IMPOSTOR_ROW.toFixed(2),
+      ROWS: Math.ceil(variants / IMPOSTOR_COLUMNS).toFixed(1),
       SPARSE_FROM: Math.max(40, lod[0] * 1.3).toFixed(1),
       IMPOSTOR_SIZE: IMPOSTOR_SIZE.toFixed(3),
       IMPOSTOR_LEAF: IMPOSTOR_LEAF.map((c) => c.toFixed(4)).join(', '),

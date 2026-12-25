@@ -11,6 +11,8 @@ export interface Quality extends FieldQuality {
   grass: number;
   grassTile: number;
   petals: number;
+  /** Daisies and other small flowers in the grass, over the same square. */
+  daisies: number;
   maxPixelRatio: number;
   /** Below this the flowers turn soft, which is worse than a few lost frames. */
   minPixelRatio: number;
@@ -33,7 +35,7 @@ const ultra: Quality = {
     { detail: 2, until: 12 },
     { detail: 3, until: 46 },
   ],
-  variants: 10,
+  variants: { garden: 4, emperor: 5, tipped: 2, tulip: 3, lavender: 3 },
   shadowRadius: 46,
   shadowMap: 4096,
   cascades: true,
@@ -41,6 +43,7 @@ const ultra: Quality = {
   grass: 130000,
   grassTile: 38,
   petals: 9000,
+  daisies: 26000,
   maxPixelRatio: 2,
   minPixelRatio: 0.8,
   fine: true,
@@ -61,12 +64,13 @@ const high: Quality = {
     { detail: 2, until: 7 },
     { detail: 3, until: 32 },
   ],
-  variants: 8,
+  variants: { garden: 3, emperor: 4, tipped: 2, tulip: 2, lavender: 2 },
   shadowRadius: 32,
   shadowMap: 2048,
   grass: 55000,
   grassTile: 27,
   petals: 4500,
+  daisies: 13000,
   maxPixelRatio: 1.5,
 };
 
@@ -79,7 +83,7 @@ const medium: Quality = {
     { detail: 3, until: 12.5 },
   ],
   casters: [{ detail: 3, until: 13 }],
-  variants: 6,
+  variants: { garden: 3, emperor: 3, tipped: 1, tulip: 2, lavender: 2 },
   shadowRadius: 13,
   shadowMap: 1024,
   cascades: false,
@@ -87,6 +91,7 @@ const medium: Quality = {
   grass: 15000,
   grassTile: 16,
   petals: 1500,
+  daisies: 4200,
   maxPixelRatio: 1,
   minPixelRatio: 0.72,
   fine: false,
@@ -104,7 +109,7 @@ const handheld: Quality = {
     { detail: 3, until: 18 },
   ],
   casters: [{ detail: 3, until: 16 }],
-  variants: 6,
+  variants: { garden: 3, emperor: 3, tipped: 1, tulip: 2, lavender: 2 },
   shadowRadius: 16,
   shadowMap: 1536,
   cascades: false,
@@ -112,6 +117,7 @@ const handheld: Quality = {
   grass: 22000,
   grassTile: 18,
   petals: 1800,
+  daisies: 5500,
   minPixelRatio: 1.2,
 };
 
@@ -130,6 +136,7 @@ const light: Quality = {
   grass: 11000,
   grassTile: 14,
   petals: 1000,
+  daisies: 2400,
   maxPixelRatio: 1.5,
 };
 

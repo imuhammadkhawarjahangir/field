@@ -5,6 +5,7 @@ import { Arches } from './plants/arches';
 import { RoseField } from './plants/beds';
 import { LEVELS, type Level, type Quality } from './quality';
 import { loadTextures } from './textures';
+import { createDaisies } from './world/daisies';
 import { createGrass } from './world/grass';
 import { createGround } from './world/ground';
 import { createPetals } from './world/petals';
@@ -63,6 +64,7 @@ export class Garden {
       this.roses.group,
       this.arches.group,
       createGrass(quality.grass, quality.grassTile),
+      createDaisies(quality.daisies, quality.grassTile),
       createPetals(quality.petals, Math.round(quality.petals / 14), quality.grassTile + 6),
     );
     this.sun = quality.cascades ? this.wideSun() : this.simpleSun();

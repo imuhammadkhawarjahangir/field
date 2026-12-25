@@ -7,7 +7,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
-import { fromPathGrid, hash, heightAt, PALETTE, pathGrid, PATH_SPACING_X, PATH_SPACING_Z } from '../world/terrain';
+import { fromPathGrid, hash, heightAt, PALETTE, pathGrid, ROSE_COUNT, PATH_SPACING_X, PATH_SPACING_Z } from '../world/terrain';
 import { ARCH_HALF_WIDTH, buildArch } from './arch';
 import type { Band } from './beds';
 import { castOnly, plantDepthMaterial, plantMaterial, type Window4 } from './materials';
@@ -35,7 +35,8 @@ export function archAt(column: number, row: number): Arch | null {
   const [u] = pathGrid(x, z);
   const gx = pathGrid(x + e, z)[0] - u;
   const gz = pathGrid(x, z + e)[0] - u;
-  const color = PALETTE[first ? 5 : (h >>> 8) % PALETTE.length];
+  // The first arch on the way in is red.
+  const color = PALETTE[first ? 1 : (h >>> 8) % ROSE_COUNT];
   return { x, z, turn: Math.atan2(-gz, gx), color };
 }
 

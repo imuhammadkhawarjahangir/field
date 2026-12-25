@@ -78,6 +78,10 @@ vec3 bouncedOcclusion(float ao, vec3 albedo) {
 }
 /** Thin plant matter lit by the sun and the sky. Polish fades reflections out where they would only glitter. */
 vec3 lightFoliage(vec3 albedo, vec3 n, vec3 v, float ao, float sun, float thin, float rough, float velvet, float polish) {
+  // At the edge of a triangle these can overshoot a little, and a negative colour turns into a bright speck.
+  albedo = max(albedo, vec3(1e-4));
+  ao = clamp(ao, 0.0, 1.0);
+  thin = clamp(thin, 0.0, 1.0);
   float ndl = dot(n, uSunDir);
   float ndv = clamp(dot(n, v), 0.02, 1.0);
   float wrap = 0.15 * (1.0 - velvet);

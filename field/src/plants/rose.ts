@@ -21,6 +21,8 @@ export interface Bloom {
   open: number;
   /** Past its best: fewer petals, lying flat around a boss of golden stamens. */
   blown?: boolean;
+  /** The petals blush pink towards their tips. */
+  tipped?: boolean;
   /** 0 is fresh, 1 has petals browning at the rim. */
   age: number;
   ao: number;
@@ -92,7 +94,7 @@ export function addBloom(b: PlantBuilder, bloom: Bloom, detail: Detail): void {
         const depth = bloom.blown ? mix(0.62, 1, v) : mix(0.3, 1, Math.pow(v, 1.4));
         row.push(
           b.vertex(p, {
-            color: [depth * mix(0.86, 1, t) * tone, bloom.age * mix(0.4, 1, t), hue],
+            color: [depth * mix(0.86, 1, t) * tone, bloom.tipped ? -1 : bloom.age * mix(0.4, 1, t), hue],
             ao: bloom.ao * mix(bloom.blown ? 0.7 : 0.4, 1, v) * mix(0.84, 1, t),
             flex: bloom.flex,
             thin: mix(0.4, 0.95, t) * mix(0.4, 1, v),

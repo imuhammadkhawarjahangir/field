@@ -58,8 +58,8 @@ export function hash(ix: number, iz: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-/** Rose colours. Repeats weight the mix towards reds and pinks. */
-const VARIETIES = [
+/** The roses. Repeats weight the mix towards reds and pinks. */
+const ROSES = [
   '#980a1d', // deep red
   '#b40e22', // red
   '#f08fa9', // rose pink
@@ -70,15 +70,50 @@ const VARIETIES = [
   '#f4a672', // apricot
   '#7c1038', // plum
   '#f08fa9', // rose pink
-  '#f7d57a', // butter yellow
+  '#ffe06a', // butter yellow
   '#f6c6c4', // blush
 ];
 
-export const PALETTE = VARIETIES.map((hex) => new Color(hex));
+/** What takes the place of some of the other roses. */
+const ACCENTS = [
+  '#fdeee4', // white rose with pink tips
+  '#ee6a45', // coral tulip
+  '#ffc72e', // golden tulip
+  '#7e2f78', // purple tulip
+];
+
+export const PALETTE = [...ROSES, ...ACCENTS].map((hex) => new Color(hex));
+export const ROSE_COUNT = ROSES.length;
+export const LAVENDER = new Color('#a183c4');
+
+export type Kind = 'garden' | 'emperor' | 'tipped' | 'tulip' | 'lavender';
 
 /** The true reds are Emperors, a larger flower on a taller bush. */
-const EMPERORS = new Set([0, 1, 6]);
-export const isEmperor = (variety: number) => EMPERORS.has(variety);
+const RED = 1;
+const isRed = (variety: number) => variety === 0 || variety === RED || variety === 6;
+
+export function kindOf(variety: number): Kind {
+  if (isRed(variety)) return 'emperor';
+  if (variety < ROSE_COUNT) return 'garden';
+  return variety === ROSE_COUNT ? 'tipped' : 'tulip';
+}
+
+/**
+ * Settles what a patch grows, from its random number. Every red patch stays
+ * red. Of the rest, one in five turns red too, and three in ten become accents.
+ */
+function varietyFrom(h: number): number {
+  const rose = (h >>> 20) % ROSE_COUNT;
+  if (isRed(rose)) return rose;
+  const lot = (h >>> 3) % 10;
+  if (lot < 2) return RED;
+  return lot < 5 ? ROSE_COUNT + ((h >>> 8) % ACCENTS.length) : rose;
+}
+
+/** Stretches of path that have a border of lavender. */
+export function hasBorder(x: number, z: number): boolean {
+  return Math.sin(x * 0.083 + 1.1) * Math.sin(z * 0.071 + 2.4) + 0.4 * Math.sin(x * 0.19 - z * 0.16) > 0.1;
+}
 
 /** Index into PALETTE of the variety planted at a point. */
 export function varietyAt(x: number, z: number): number {
@@ -96,7 +131,7 @@ export function varietyAt(x: number, z: number): number {
       const d = sx * sx + sz * sz;
       if (d < best) {
         best = d;
-        variety = (h >>> 20) % PALETTE.length;
+        variety = varietyFrom(h);
       }
     }
   }
@@ -135,6 +170,14 @@ uint hashCell(ivec2 c) {
   return h ^ (h >> 16u);
 }
 
+uint varietyFrom(uint h) {
+  uint rose = (h >> 20u) % ${ROSE_COUNT}u;
+  if (rose == 0u || rose == ${RED}u || rose == 6u) return rose;
+  uint lot = (h >> 3u) % 10u;
+  if (lot < 2u) return ${RED}u;
+  return lot < 5u ? ${ROSE_COUNT}u + ((h >> 8u) % ${ACCENTS.length}u) : rose;
+}
+
 vec3 varietyColor(vec2 p) {
   vec2 w = p + vec2(
     4.0 * sin(p.y * 0.13) + 1.5 * sin(p.y * 0.37 + p.x * 0.21),
@@ -150,7 +193,7 @@ vec3 varietyColor(vec2 p) {
       vec2 r = vec2(float(h & 1023u), float((h >> 10u) & 1023u)) / 1023.0;
       vec2 s = (vec2(n) + 0.1 + 0.8 * r) * size - w;
       float d = dot(s, s);
-      if (d < best) { best = d; variety = (h >> 20u) % ${PALETTE.length}u; }
+      if (d < best) { best = d; variety = varietyFrom(h); }
     }
   }
   return uPalette[variety];
