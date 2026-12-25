@@ -11,6 +11,18 @@ npm run build    # type-check and build into dist/
 npm run preview  # serve the built site
 ```
 
+## Deploy it
+
+The deployment files are in the root of the repository, one level up, and follow the [NEXUS standard](https://vigil.wandercode.co/standard/). On the server:
+
+```sh
+make deploy      # build the image, start it, wait until it is healthy
+```
+
+The container answers on `127.0.0.1:3230` only. `nginx_production.conf` puts it on its domain; the comment at the top of that file says how to install it. To publish a new version, run `git pull && make deploy`. Run `make` for the other commands.
+
+The server needs no graphics card, because visitors' own devices draw the garden.
+
 ## Getting around
 
 | | Mouse and keyboard | Touch |

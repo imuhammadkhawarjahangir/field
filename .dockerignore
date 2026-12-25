@@ -1,0 +1,10 @@
+# Only the website itself goes into the build.
+*
+!field
+**/node_modules
+**/dist
+**/.env
+**/*.local
+**/*.md
+field/tools
+field/.gitignore

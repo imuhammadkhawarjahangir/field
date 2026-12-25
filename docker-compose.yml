@@ -1,0 +1,39 @@
+# NEXUS deployment standard: https://vigil.wandercode.co/standard/
+# Slot 230: web on 127.0.0.1:3230, network 10.231.23.0/24.
+# The port is published on loopback only: host nginx is the only client.
+name: field
+
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.5
+    # The container only hands out files, so it needs no rights and nowhere to write.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "127.0.0.1:3230:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.231.23.0/24
