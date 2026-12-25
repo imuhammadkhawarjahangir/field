@@ -66,9 +66,10 @@ body {
 }
 
 #lead {
+  width: fit-content;
   max-width: 30ch;
   margin: 0 0 1.25rem;
-  font: 400 clamp(1.25rem, 0.95rem + 1.6vw, 2.25rem) / 1.2 'Young Serif', Georgia, serif;
+  font: 400 clamp(1.25rem, 0.75rem + 1.9vw, 2.25rem) / 1.2 'Young Serif', Georgia, serif;
   text-wrap: balance;
 }
 

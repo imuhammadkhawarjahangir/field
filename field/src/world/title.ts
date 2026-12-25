@@ -1,4 +1,4 @@
-import { CanvasTexture, LinearMipmapLinearFilter, Mesh, PlaneGeometry, ShaderMaterial, type PerspectiveCamera } from 'three';
+import { CanvasTexture, LinearMipmapLinearFilter, Mesh, PlaneGeometry, ShaderMaterial, Vector3, type PerspectiveCamera } from 'three';
 import { DEVELOP_GLSL, HAZE_GLSL, OUTPUT_GLSL, UNIFORMS_GLSL } from '../shaders/common';
 import { heightAt } from './terrain';
 import { shaderSwitches, shared } from './uniforms';
@@ -78,6 +78,18 @@ export class Title {
     this.mesh.position.set(x, heightAt(x, z) + 0.3, z);
     this.mesh.rotation.y = yaw;
     this.mesh.scale.set(width, width / this.aspect, 1);
+  }
+
+  /** Where the title appears in the window, in pixels. */
+  frame(camera: PerspectiveCamera): { left: number; right: number; bottom: number } {
+    camera.updateMatrixWorld();
+    this.mesh.updateMatrixWorld();
+    const corner = (x: number) => {
+      const p = new Vector3(x, 0, 0).applyMatrix4(this.mesh.matrixWorld).project(camera);
+      return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
+    };
+    const [left, right] = [corner(-0.5), corner(0.5)];
+    return { left: left.x, right: right.x, bottom: Math.max(left.y, right.y) };
   }
 
   set opacity(value: number) {

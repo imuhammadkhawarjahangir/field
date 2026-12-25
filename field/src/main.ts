@@ -37,8 +37,28 @@ async function open(): Promise<void> {
   visitor.aim(garden.camera);
 
   const title = new Title('Field', 'Young Serif');
-  // On a phone held sideways the words sit beside the title, not below it.
-  const placeTitle = () => title.place(garden.camera, facing, innerHeight < 480 ? 0.2 : 0);
+  /** How far the opening view looks down, in radians. */
+  let nod = 0;
+  // The words must not run into the title. Where they would, the title moves to
+  // the right if there is room, or else the view dips a little to raise it.
+  const placeTitle = () => {
+    const { camera } = garden;
+    const GAP = 24;
+    nod = 0;
+    visitor.aim(camera);
+    title.place(camera, facing, 0);
+    const name = title.frame(camera);
+    const words = lead.getBoundingClientRect();
+    if (name.bottom + GAP <= words.top || words.right <= name.left) return;
+    const beside = words.right + GAP * 2;
+    if (beside + name.right - name.left + GAP <= innerWidth) {
+      title.place(camera, facing, (beside - name.left) / innerWidth);
+    } else {
+      const focal = innerHeight / 2 / Math.tan((camera.fov * Math.PI) / 360);
+      const angle = (y: number) => Math.atan((y - innerHeight / 2) / focal);
+      nod = angle(name.bottom) - angle(words.top - GAP);
+    }
+  };
   placeTitle();
   garden.scene.add(title.mesh);
   let titleOpacity = 1;
@@ -54,6 +74,7 @@ async function open(): Promise<void> {
     const dt = Math.min(frame, 0.05);
     visitor.update(dt, (p) => garden.arches.collide(p));
     visitor.aim(garden.camera);
+    garden.camera.rotation.x -= nod * titleOpacity;
     if (!visited && !calm) {
       const t = timer.getElapsed();
       garden.camera.rotation.y += Math.sin(t * 0.21) * 0.018;
@@ -75,6 +96,7 @@ async function open(): Promise<void> {
 
   enter.addEventListener('click', () => {
     visited = true;
+    if (calm) nod = 0;
     gate.hidden = true;
     stop.hidden = !touch;
     void visitor.start(touch);
