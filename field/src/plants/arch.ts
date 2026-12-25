@@ -105,7 +105,7 @@ export function buildArch(detail: Detail): BufferGeometry {
         {
           center: at(fs, fd, inside ? -0.07 : between(r, 0.1, 0.22)),
           axis,
-          radius: between(r, 0.042, 0.066),
+          radius: between(r, 0.05, 0.076),
           open: r() < 0.12 ? 0.15 : between(r, 0.6, 1),
           age: Math.max(0, r() - 0.6),
           ao: 0.95,

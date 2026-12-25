@@ -14,7 +14,7 @@ import {
   type ShaderMaterial,
   type WebGLRenderer,
 } from 'three';
-import { heightAt, hash, PALETTE, PATH_HALF_WIDTH, pathDistance, varietyAt } from '../world/terrain';
+import { heightAt, hash, isEmperor, PALETTE, PATH_HALF_WIDTH, pathDistance, varietyAt } from '../world/terrain';
 import { buildBush } from './bush';
 import { bakeImpostors } from './impostor';
 import { castOnly, distantBushMaterial, plantDepthMaterial, plantMaterial, type Window4 } from './materials';
@@ -43,7 +43,7 @@ export interface FieldQuality {
   bands: Band[];
   /** Models used to cast shadows. The last one reaches the edge of the shadows. */
   casters: Band[];
-  /** How many different bushes there are. */
+  /** How many different bushes there are. The first half are garden roses, the rest Emperors. */
   variants: number;
 }
 
@@ -149,14 +149,16 @@ export class RoseField {
     const shapesAt = (detail: Detail) => {
       let made = shapes.get(detail);
       if (!made) {
-        made = Array.from({ length: variants }, (_, v) => buildBush(v, detail));
+        made = Array.from({ length: variants }, (_, v) =>
+          v < variants / 2 ? buildBush('garden', v, detail) : buildBush('emperor', v - variants / 2, detail),
+        );
         shapes.set(detail, made);
       }
       return made;
     };
-    /** Room for the bushes in a ring, given that at most `share` of the ring is in view. */
+    /** Room for the bushes in a ring, given that at most `share` of it is in view, all of one kind. */
     const room = (from: number, until: number, share: number) =>
-      Math.ceil(((Math.PI * (until * until - from * from) * DENSITY * share) / variants) * 1.5) + 24;
+      Math.ceil(((Math.PI * (until * until - from * from) * DENSITY * share) / (variants / 2)) * 1.5) + 24;
 
     let from = 0;
     bands.forEach(({ detail, until }, order) => {
@@ -326,13 +328,14 @@ function fillBed(bed: Bed, variants: number): void {
       // Bushes stay lower beside the path so the field shows over them.
       const edge = Math.min(1, (clear - 0.42) / 2);
       const scale = (0.76 + 0.2 * edge) * (0.85 + (0.32 * (h2 & 255)) / 255);
-      const variant = (h >>> 20) % variants;
-
       // Look the variety up slightly off position, so neighbouring drifts mingle.
       const spreadX = (((h2 >>> 8) & 255) / 255 - 0.5) * 6;
       const spreadZ = (((h2 >>> 16) & 255) / 255 - 0.5) * 6;
       const vary = ((h2 >>> 24) & 255) / 255;
-      tint.copy(PALETTE[varietyAt(x + spreadX, z + spreadZ)]);
+      const variety = varietyAt(x + spreadX, z + spreadZ);
+      const kinds = variants / 2;
+      const variant = ((h >>> 20) % kinds) + (isEmperor(variety) ? kinds : 0);
+      tint.copy(PALETTE[variety]);
       tint.multiplyScalar(0.86 + 0.24 * vary);
 
       planned.set([x, z, scale, variant, (h >>> 4) & 1023, tint.r, tint.g, tint.b, vary], n * 9);

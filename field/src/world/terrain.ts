@@ -60,13 +60,13 @@ export function hash(ix: number, iz: number): number {
 
 /** Rose colours. Repeats weight the mix towards reds and pinks. */
 const VARIETIES = [
-  '#9c0f24', // crimson
-  '#c4162c', // red
+  '#980a1d', // deep red
+  '#b40e22', // red
   '#f08fa9', // rose pink
   '#fbeedd', // ivory
   '#d8336a', // deep pink
   '#f6c6c4', // blush
-  '#c4162c', // red
+  '#b40e22', // red
   '#f4a672', // apricot
   '#7c1038', // plum
   '#f08fa9', // rose pink
@@ -75,6 +75,10 @@ const VARIETIES = [
 ];
 
 export const PALETTE = VARIETIES.map((hex) => new Color(hex));
+
+/** The true reds are Emperors, a larger flower on a taller bush. */
+const EMPERORS = new Set([0, 1, 6]);
+export const isEmperor = (variety: number) => EMPERORS.has(variety);
 
 /** Index into PALETTE of the variety planted at a point. */
 export function varietyAt(x: number, z: number): number {
