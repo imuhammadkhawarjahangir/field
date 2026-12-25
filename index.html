@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Field, a rose garden you can walk through</title>
+    <meta name="description" content="A field of roses at first light, open in every direction. Walk the paths or wade in among the flowers." />
+    <meta name="theme-color" content="#c9cdd0" />
+    <link rel="icon" href="/rose.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <canvas id="garden" aria-label="A field of roses in early morning light, with grass paths winding between the beds"></canvas>
+    <div id="thumb" aria-hidden="true"></div>
+    <main id="gate">
+      <h1>Field</h1>
+      <p id="lead">Roses in every direction. Keep to the paths or wade in.</p>
+      <button id="enter" type="button" disabled>Planting the roses</button>
+      <p id="controls">
+        <span class="with-mouse">Walk with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> and look with the mouse. Hold <kbd>Shift</kbd> to hurry, press <kbd>Esc</kbd> to stop.</span>
+        <span class="with-touch">Drag on the left side to walk and on the right side to look around.</span>
+      </p>
+    </main>
+    <button id="stop" type="button" hidden>Stop</button>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

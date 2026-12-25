@@ -1,0 +1,102 @@
+import '@fontsource/young-serif/latin-400.css';
+import '@fontsource/alegreya-sans/latin-400.css';
+import '@fontsource/alegreya-sans/latin-700.css';
+import './style.css';
+import { MathUtils, Timer } from 'three';
+import { Garden } from './garden';
+import { Visitor } from './visitor';
+import { fromPathGrid, PATH_SPACING_Z } from './world/terrain';
+import { Title } from './world/title';
+import { shared } from './world/uniforms';
+
+const find = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = find<HTMLCanvasElement>('garden');
+const gate = find('gate');
+const enter = find<HTMLButtonElement>('enter');
+const lead = find('lead');
+const stop = find<HTMLButtonElement>('stop');
+
+const touch = matchMedia('(pointer: coarse)').matches;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+async function open(): Promise<void> {
+  await document.fonts.load('400 480px "Young Serif"', 'Field');
+  const garden = new Garden(canvas, touch);
+  const visitor = new Visitor(canvas, find('thumb'), calm);
+  if (calm) shared.uWind.value = 0.3;
+
+  // Start on a path, looking along it to the first arch.
+  const [x, z] = fromPathGrid(0, -PATH_SPACING_Z * 0.5 + 25);
+  const [ax, az] = fromPathGrid(0, -PATH_SPACING_Z * 0.5);
+  const facing = Math.atan2(x - ax, z - az);
+  visitor.placeAt(x, z, facing);
+  visitor.aim(garden.camera);
+
+  const title = new Title('Field', 'Young Serif');
+  title.place(garden.camera, facing);
+  garden.scene.add(title.mesh);
+  let titleOpacity = 1;
+  let visited = false;
+
+  garden.update(visitor.position, 0, Infinity);
+
+  const timer = new Timer();
+  timer.connect(document);
+  garden.renderer.setAnimationLoop((now) => {
+    timer.update(now);
+    const frame = timer.getDelta();
+    const dt = Math.min(frame, 0.05);
+    visitor.update(dt, (p) => garden.arches.collide(p));
+    visitor.aim(garden.camera);
+    if (!visited && !calm) {
+      const t = timer.getElapsed();
+      garden.camera.rotation.y += Math.sin(t * 0.21) * 0.018;
+      garden.camera.position.y += Math.sin(t * 0.34) * 0.03;
+    }
+    if (visited && titleOpacity > 0) {
+      titleOpacity = MathUtils.clamp(titleOpacity - dt / 1.6, 0, 1);
+      title.opacity = titleOpacity;
+    }
+    garden.update(visitor.position, timer.getElapsed(), 3);
+    garden.adapt(frame);
+    garden.render();
+  });
+
+  addEventListener('resize', () => {
+    garden.resize();
+    if (!visited) title.place(garden.camera, facing);
+  });
+
+  enter.addEventListener('click', () => {
+    visited = true;
+    gate.hidden = true;
+    stop.hidden = !touch;
+    void visitor.start(touch);
+  });
+  stop.addEventListener('click', () => visitor.pause());
+  visitor.onPause = () => {
+    lead.textContent = 'The roses will wait.';
+    enter.textContent = 'Keep walking';
+    gate.hidden = false;
+    stop.hidden = true;
+    enter.focus({ preventScroll: true });
+  };
+
+  // Phones may drop the graphics context in the background. The painted sky and
+  // distant bushes live only on the graphics card, so start again when it returns.
+  canvas.addEventListener('webglcontextrestored', () => location.reload());
+
+  document.documentElement.dataset.ready = '';
+  enter.disabled = false;
+  enter.textContent = 'Walk in';
+
+  if (import.meta.env.DEV) Object.assign(window, { garden, visitor });
+}
+
+open().catch((error: unknown) => {
+  console.error(error);
+  lead.textContent =
+    'This garden is drawn with WebGL 2, and this browser could not start it. Turn on hardware acceleration in the browser settings, or open the page in another browser.';
+  enter.hidden = true;
+  find('controls').hidden = true;
+});

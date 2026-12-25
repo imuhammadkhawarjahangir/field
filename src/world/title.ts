@@ -1,0 +1,81 @@
+import { CanvasTexture, LinearMipmapLinearFilter, Mesh, PlaneGeometry, ShaderMaterial, type PerspectiveCamera } from 'three';
+import { HAZE_GLSL, OUTPUT_GLSL, UNIFORMS_GLSL } from '../shaders/common';
+import { heightAt } from './terrain';
+import { shared } from './uniforms';
+
+const DISTANCE = 9.5;
+
+/** The site's name standing among the roses, so the flowers overlap the letters. */
+export class Title {
+  readonly mesh: Mesh<PlaneGeometry, ShaderMaterial>;
+  private readonly aspect: number;
+
+  constructor(text: string, fontFamily: string) {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d')!;
+    const font = `400 480px "${fontFamily}"`;
+    context.font = font;
+    const m = context.measureText(text);
+    const pad = 16;
+    canvas.width = Math.ceil(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) + pad * 2;
+    canvas.height = Math.ceil(m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) + pad * 2;
+    context.font = font;
+    context.fillStyle = '#fff';
+    context.fillText(text, pad + m.actualBoundingBoxLeft, pad + m.actualBoundingBoxAscent);
+    this.aspect = canvas.width / canvas.height;
+    const texture = new CanvasTexture(canvas);
+    texture.minFilter = LinearMipmapLinearFilter;
+    texture.anisotropy = 8;
+
+    this.mesh = new Mesh(
+      new PlaneGeometry(1, 1).translate(0, 0.5, 0),
+      new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: { ...shared, uMap: { value: texture }, uOpacity: { value: 1 } },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          varying vec3 vWorld;
+          void main() {
+            vUv = uv;
+            vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+            gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          #include <common>
+          ${UNIFORMS_GLSL}
+          ${HAZE_GLSL}
+          uniform sampler2D uMap;
+          uniform float uOpacity;
+          varying vec2 vUv;
+          varying vec3 vWorld;
+          void main() {
+            float alpha = texture2D(uMap, vUv).a * uOpacity;
+            if (alpha < 0.004) discard;
+            vec3 color = mix(vec3(0.95, 0.72, 0.62), vec3(1.5, 1.4, 1.25), smoothstep(0.0, 0.45, vUv.y));
+            gl_FragColor = vec4(applyHaze(color, vWorld), alpha);
+            ${OUTPUT_GLSL}
+          }
+        `,
+      }),
+    );
+  }
+
+  /** Stands the title in front of the camera, sized to suit the window. */
+  place(camera: PerspectiveCamera, yaw: number): void {
+    const viewHeight = 2 * DISTANCE * Math.tan((camera.fov * Math.PI) / 360);
+    const viewWidth = viewHeight * camera.aspect;
+    const width = Math.min(viewWidth * 0.84, viewHeight * 0.92);
+    const x = camera.position.x - Math.sin(yaw) * DISTANCE;
+    const z = camera.position.z - Math.cos(yaw) * DISTANCE;
+    this.mesh.position.set(x, heightAt(x, z) + 0.3, z);
+    this.mesh.rotation.y = yaw;
+    this.mesh.scale.set(width, width / this.aspect, 1);
+  }
+
+  set opacity(value: number) {
+    this.mesh.material.uniforms.uOpacity.value = value;
+    this.mesh.visible = value > 0;
+  }
+}
