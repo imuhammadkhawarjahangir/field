@@ -66,6 +66,14 @@ async function open(): Promise<void> {
 
   garden.update(visitor.position, 0, Infinity);
 
+  /** Shows the garden, then the greeting. */
+  const reveal = () => {
+    document.documentElement.dataset.ready = '';
+    enter.disabled = false;
+    enter.textContent = 'Walk in';
+  };
+  let drawn = 0;
+
   const timer = new Timer();
   timer.connect(document);
   garden.renderer.setAnimationLoop((now) => {
@@ -87,6 +95,8 @@ async function open(): Promise<void> {
     garden.update(visitor.position, timer.getElapsed(), 3);
     garden.adapt(frame);
     garden.render();
+    // The first frames build the shaders and take longest. Only then is it all there.
+    if (drawn < 3 && ++drawn === 3) reveal();
   });
 
   addEventListener('resize', () => {
@@ -114,15 +124,12 @@ async function open(): Promise<void> {
   // distant bushes live only on the graphics card, so start again when it returns.
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 
-  document.documentElement.dataset.ready = '';
-  enter.disabled = false;
-  enter.textContent = 'Walk in';
-
   if (import.meta.env.DEV) Object.assign(window, { garden, visitor });
 }
 
 open().catch((error: unknown) => {
   console.error(error);
+  document.documentElement.dataset.failed = '';
   lead.textContent = error instanceof TextureError
     ? 'Some of the garden did not arrive. Check the connection, then reload the page.'
     : 'This garden is drawn with WebGL 2, and this browser could not start it. Turn on hardware acceleration in the browser settings, or open the page in another browser.';
