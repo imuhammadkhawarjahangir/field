@@ -15,29 +15,36 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { heightAt, hash, PALETTE, PATH_HALF_WIDTH, pathDistance, varietyAt } from '../world/terrain';
-import { buildBush, BUSH_VARIANTS } from './bush';
+import { buildBush } from './bush';
 import { bakeImpostors } from './impostor';
-import { castOnly, distantBushMaterial, plantDepthMaterial, plantMaterial } from './materials';
+import { castOnly, distantBushMaterial, plantDepthMaterial, plantMaterial, type Window4 } from './materials';
+import type { Detail } from './rose';
 
 const BED = 10; // metres along one side of a bed
 const ROWS = 12;
 const CAPACITY = ROWS * ROWS;
 const BED_RADIUS = BED * Math.SQRT1_2 + 2.5;
-/** Half-widths in metres of the bands where one level of detail fades into the next. */
-const CLOSE_FADE = 0.3;
-const MID_FADE = 0.6;
+/** Bushes per square metre at most, used to size the instance buffers. */
+const DENSITY = (ROWS / BED) ** 2;
+
+/** Width in metres over which a model fades in, and then the previous one out. */
+const fadeAt = (radius: number) => Math.min(1.5, 0.1 + radius * 0.04);
+
+/** A model used out to a distance from the visitor. */
+export interface Band {
+  detail: Detail;
+  until: number;
+}
 
 export interface FieldQuality {
   /** Distance to which individual bushes are drawn. */
   farRadius: number;
-  /** Distance at which bushes switch from models to cards. */
-  modelRadius: number;
-  /** Distance at which the middle models give way to the lightest ones. */
-  midRadius: number;
-  /** Distance at which close-up models give way to the middle ones. */
-  closeRadius: number;
-  /** Distance to which the sun's shadows are drawn. */
-  shadowRadius: number;
+  /** Models from nearest to farthest. Past the last one bushes are drawn as cards. */
+  bands: Band[];
+  /** Models used to cast shadows. The last one reaches the edge of the shadows. */
+  casters: Band[];
+  /** How many different bushes there are. */
+  variants: number;
 }
 
 /** Everything planted in one square of the field. Pooled and replanted as the visitor moves. */
@@ -46,14 +53,15 @@ class Bed {
   cx = 0;
   cz = 0;
   count = 0;
-  readonly starts = new Int32Array(BUSH_VARIANTS + 1);
+  readonly starts: Int32Array;
   readonly mesh: InstancedMesh;
   readonly matrices: InstancedBufferAttribute;
   readonly colors: InstancedBufferAttribute;
   readonly variants: InstancedBufferAttribute;
   readonly sphere = new Sphere();
 
-  constructor(card: BufferGeometry, material: ShaderMaterial) {
+  constructor(card: BufferGeometry, material: ShaderMaterial, variants: number) {
+    this.starts = new Int32Array(variants + 1);
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', card.getAttribute('position'));
     geometry.setIndex(card.getIndex());
@@ -72,9 +80,16 @@ class Bed {
 /** Bushes drawn as models this frame: one instanced mesh per variant, refilled every frame. */
 class ModelSet {
   readonly meshes: InstancedMesh[];
-  private readonly counts = new Int32Array(BUSH_VARIANTS);
+  private readonly counts: Int32Array;
 
-  constructor(shapes: BufferGeometry[], material: ShaderMaterial, private readonly capacity: number) {
+  constructor(
+    shapes: BufferGeometry[],
+    material: ShaderMaterial,
+    private readonly capacity: number,
+    readonly from: number,
+    readonly until: number,
+  ) {
+    this.counts = new Int32Array(shapes.length);
     this.meshes = shapes.map((shape) => {
       const mesh = new InstancedMesh(shape, material, capacity);
       mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
@@ -120,38 +135,63 @@ export class RoseField {
   private lastCell = '';
   private readonly card: BufferGeometry;
   private readonly cardMaterial: ShaderMaterial;
-  private readonly close: ModelSet;
-  private readonly mid: ModelSet;
-  private readonly light: ModelSet;
-  private readonly casters: ModelSet;
+  /** Distance from which bushes start to be drawn as cards. */
+  private readonly cardFrom: number;
+  /** Distance to which any bush is drawn as a model. */
+  private readonly reach: number;
+  private readonly models: ModelSet[] = [];
+  private readonly casters: ModelSet[] = [];
   private readonly frustum = new Frustum();
 
   constructor(renderer: WebGLRenderer, private readonly quality: FieldQuality) {
-    const shapes = ([0, 1, 2] as const).map((detail) =>
-      Array.from({ length: BUSH_VARIANTS }, (_, v) => buildBush(v, detail)),
-    );
-    const { closeRadius: c, midRadius: h, modelRadius: m, farRadius: f } = quality;
-    const lightMaterial = plantMaterial([h - MID_FADE, h + MID_FADE, m - 3, m + 1]);
-    this.close = new ModelSet(shapes[0], plantMaterial([-2, -1, c - CLOSE_FADE, c + CLOSE_FADE]), 160);
-    this.mid = new ModelSet(shapes[1], plantMaterial([c - CLOSE_FADE, c + CLOSE_FADE, h - MID_FADE, h + MID_FADE]), 400);
-    this.light = new ModelSet(shapes[2], lightMaterial, 700);
-    this.casters = new ModelSet(shapes[2], lightMaterial, 700);
-    const depth = plantDepthMaterial();
-    for (const mesh of this.casters.meshes) castOnly(mesh, depth);
-    // Nearest first, so what they hide is never shaded.
-    [this.close, this.mid, this.light].forEach((set, order) => {
+    const { bands, casters, variants, farRadius } = quality;
+    const shapes = new Map<Detail, BufferGeometry[]>();
+    const shapesAt = (detail: Detail) => {
+      let made = shapes.get(detail);
+      if (!made) {
+        made = Array.from({ length: variants }, (_, v) => buildBush(v, detail));
+        shapes.set(detail, made);
+      }
+      return made;
+    };
+    /** Room for the bushes in a ring, given that at most `share` of the ring is in view. */
+    const room = (from: number, until: number, share: number) =>
+      Math.ceil(((Math.PI * (until * until - from * from) * DENSITY * share) / variants) * 1.5) + 24;
+
+    let from = 0;
+    bands.forEach(({ detail, until }, order) => {
+      const start = from === 0 ? [-2, -1] : [from - fadeAt(from), from];
+      const window = [...start, until, until + fadeAt(until)] as Window4;
+      const inner = from === 0 ? 0 : window[0];
+      const set = new ModelSet(shapesAt(detail), plantMaterial(window), room(inner, window[3], 0.45), inner, window[3]);
       for (const mesh of set.meshes) {
         mesh.receiveShadow = true;
-        mesh.renderOrder = order;
+        mesh.renderOrder = order; // nearest first, so what they hide is never shaded
       }
-      this.group.add(...set.meshes);
+      this.models.push(set);
+      from = until;
     });
-    this.group.add(...this.casters.meshes);
-    this.cardMaterial = distantBushMaterial(
-      bakeImpostors(renderer, shapes[0]),
-      BUSH_VARIANTS,
-      [m - 3, m + 1, f - 24, f - 4],
-    );
+    this.reach = from + fadeAt(from);
+
+    let castFrom = 0;
+    for (const { detail, until } of casters) {
+      const window = [castFrom === 0 ? -1 : castFrom, 0, 0, until] as Window4;
+      const set = new ModelSet(shapesAt(detail), plantMaterial(window), room(castFrom, until, 0.8), castFrom, until);
+      const depth = plantDepthMaterial(window);
+      for (const mesh of set.meshes) castOnly(mesh, depth);
+      this.casters.push(set);
+      castFrom = until;
+    }
+    for (const set of [...this.models, ...this.casters]) this.group.add(...set.meshes);
+
+    const { atlas, facing } = bakeImpostors(renderer, shapesAt(Math.min(1, bands[0].detail) as Detail));
+    this.cardFrom = from - fadeAt(from);
+    this.cardMaterial = distantBushMaterial(atlas, facing, variants, [
+      this.cardFrom,
+      from,
+      farRadius - 24,
+      farRadius - 4,
+    ]);
     this.card = new BufferGeometry();
     this.card.setAttribute(
       'position',
@@ -204,59 +244,63 @@ export class RoseField {
   }
 
   private plant(cx: number, cz: number): void {
-    const bed = this.spareBeds.pop() ?? new Bed(this.card, this.cardMaterial);
+    const bed = this.spareBeds.pop() ?? new Bed(this.card, this.cardMaterial, this.quality.variants);
     bed.key = `${cx},${cz}`;
     bed.cx = cx;
     bed.cz = cz;
-    fillBed(bed);
+    fillBed(bed, this.quality.variants);
     this.beds.set(bed.key, bed);
     this.group.add(bed.mesh);
   }
 
   /** Picks the bushes near enough, and in view, to be drawn as models. */
   private gather(player: Vector3, camera: PerspectiveCamera): void {
-    const { modelRadius, midRadius, closeRadius, shadowRadius } = this.quality;
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(
       viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     );
-    const sets = [this.close, this.mid, this.light, this.casters];
-    for (const set of sets) set.clear();
-    const reach = Math.max(modelRadius + 1, shadowRadius);
+    /** How far outside the view a point is, in metres. */
+    const outsideBy = (x: number, y: number, z: number) => {
+      let outside = 0;
+      for (const { normal, constant } of this.frustum.planes) {
+        outside = Math.max(outside, -(normal.x * x + normal.y * y + normal.z * z + constant));
+      }
+      return outside;
+    };
+    const { models, casters } = this;
+    for (const set of [...models, ...casters]) set.clear();
+    const castReach = casters[casters.length - 1].until;
+    const reach = Math.max(this.reach, castReach);
     const near: { bed: Bed; d: number }[] = [];
     for (const bed of this.beds.values()) {
-      const d = Math.hypot(bed.sphere.center.x - player.x, bed.sphere.center.z - player.z);
-      bed.mesh.visible = bed.count > 0 && d + BED_RADIUS > modelRadius - 3;
-      if (d - BED_RADIUS < reach) near.push({ bed, d });
+      const { x, y, z } = bed.sphere.center;
+      const d = Math.hypot(x - player.x, z - player.z);
+      bed.mesh.visible = bed.count > 0 && d + BED_RADIUS > this.cardFrom;
+      if (d - BED_RADIUS < reach && outsideBy(x, y, z) < BED_RADIUS + CAST_MARGIN) near.push({ bed, d });
     }
     near.sort((a, b) => a.d - b.d);
     for (const { bed } of near) {
       const m = bed.matrices.array;
-      for (let v = 0; v < BUSH_VARIANTS; v++) {
+      for (let v = 0; v < this.quality.variants; v++) {
         for (let i = bed.starts[v]; i < bed.starts[v + 1]; i++) {
           const x = m[i * 16 + 12];
-          const y = m[i * 16 + 13] + 0.6;
           const z = m[i * 16 + 14];
           const away = Math.hypot(x - player.x, z - player.z);
           if (away > reach) continue;
-          // How far outside the view the bush stands, in metres.
-          let outside = 0;
-          for (const plane of this.frustum.planes) {
-            const { normal, constant } = plane;
-            outside = Math.max(outside, -(normal.x * x + normal.y * y + normal.z * z + constant));
-          }
-          if (away < shadowRadius && outside < 4) this.casters.add(bed, v, i);
+          const outside = outsideBy(x, m[i * 16 + 13] + 0.6, z);
+          if (outside > CAST_MARGIN) continue;
+          for (const set of casters) if (away >= set.from && away < set.until) set.add(bed, v, i);
           if (outside > 1.2) continue;
-          if (away < closeRadius + CLOSE_FADE) this.close.add(bed, v, i);
-          if (away > closeRadius - CLOSE_FADE && away < midRadius + MID_FADE) this.mid.add(bed, v, i);
-          if (away > midRadius - MID_FADE && away < modelRadius + 1) this.light.add(bed, v, i);
+          for (const set of models) if (away >= set.from && away < set.until) set.add(bed, v, i);
         }
       }
     }
-    for (const set of sets) set.commit();
+    for (const set of [...models, ...casters]) set.commit();
   }
 }
 
+/** The sun is low, so a bush this far outside the view can still shade something in it. */
+const CAST_MARGIN = 5.5;
 const viewProjection = new Matrix4();
 const matrix = new Matrix4();
 const position = new Vector3();
@@ -266,9 +310,9 @@ const tint = new Color();
 const UP = new Vector3(0, 1, 0);
 const planned = new Float32Array(CAPACITY * 9);
 
-function fillBed(bed: Bed): void {
+function fillBed(bed: Bed, variants: number): void {
   let n = 0;
-  const counts = new Int32Array(BUSH_VARIANTS);
+  const counts = new Int32Array(variants);
   for (let j = 0; j < ROWS; j++) {
     for (let i = 0; i < ROWS; i++) {
       const gx = bed.cx * ROWS + i;
@@ -282,7 +326,7 @@ function fillBed(bed: Bed): void {
       // Bushes stay lower beside the path so the field shows over them.
       const edge = Math.min(1, (clear - 0.42) / 2);
       const scale = (0.76 + 0.2 * edge) * (0.85 + (0.32 * (h2 & 255)) / 255);
-      const variant = (h >>> 20) % BUSH_VARIANTS;
+      const variant = (h >>> 20) % variants;
 
       // Look the variety up slightly off position, so neighbouring drifts mingle.
       const spreadX = (((h2 >>> 8) & 255) / 255 - 0.5) * 6;
@@ -299,8 +343,8 @@ function fillBed(bed: Bed): void {
 
   bed.count = n;
   bed.starts[0] = 0;
-  for (let v = 0; v < BUSH_VARIANTS; v++) bed.starts[v + 1] = bed.starts[v] + counts[v];
-  const cursor = bed.starts.slice(0, BUSH_VARIANTS);
+  for (let v = 0; v < variants; v++) bed.starts[v + 1] = bed.starts[v] + counts[v];
+  const cursor = bed.starts.slice(0, variants);
   for (let k = 0; k < n; k++) {
     const [x, z, scale, variant, spin, r, g, b, vary] = planned.subarray(k * 9, k * 9 + 9);
     const slot = cursor[variant]++;

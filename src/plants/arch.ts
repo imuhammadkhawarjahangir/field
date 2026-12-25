@@ -1,5 +1,5 @@
 import { BufferGeometry, Vector3 } from 'three';
-import { PlantBuilder } from './builder';
+import { PlantBuilder, Surface } from './builder';
 import { between, random } from './random';
 import { addBloom, addLeaf, addTube, type Curve, type Detail } from './rose';
 
@@ -7,7 +7,8 @@ export const ARCH_HALF_WIDTH = 1.35;
 export const ARCH_HALF_DEPTH = 0.45;
 const SPRING = 1.75; // height at which the sides start to curve over
 
-const OAK: [number, number, number] = [0.2, 0.165, 0.125];
+/** Lightens the bark photograph towards weathered wood. */
+const POLE: [number, number, number] = [1.9, 1.7, 1.45];
 const VINE: [number, number, number] = [0.07, 0.075, 0.035];
 
 /** Point and outward direction on the arch profile. s runs 0 to 1, foot to foot. */
@@ -36,17 +37,17 @@ export function buildArch(detail: Detail): BufferGeometry {
     const q = profile(s);
     return new Vector3(q.x + q.nx * off, q.y + q.ny * off - 0.05, depth);
   };
-  const beam = (p: Vector3, q: Vector3, radius: number, color = OAK) => {
+  const beam = (p: Vector3, q: Vector3, radius: number, color = POLE, surface: number = Surface.bark) => {
     const curve: Curve = [p, p.clone().lerp(q, 0.5), q];
-    addTube(b, { curve, radius: [radius, radius], color, ao: [0.85, 0.85], flex: [0, 0] }, detail === 0 ? 8 : 4, 1);
+    addTube(b, { curve, radius: [radius, radius], color, ao: [0.85, 0.85], flex: [0, 0], surface }, [12, 8, 5, 4][detail], 1);
   };
 
   const steps = 22;
   for (const depth of [-ARCH_HALF_DEPTH, ARCH_HALF_DEPTH]) {
-    for (let i = 0; i < steps; i++) beam(at(i / steps, depth), at((i + 1) / steps, depth), 0.032);
+    for (let i = 0; i < steps; i++) beam(at(i / steps, depth), at((i + 1) / steps, depth), 0.042);
   }
   for (let i = 1; i < 16; i++) {
-    beam(at(i / 16, -ARCH_HALF_DEPTH - 0.06), at(i / 16, ARCH_HALF_DEPTH + 0.06), 0.017);
+    beam(at(i / 16, -ARCH_HALF_DEPTH - 0.06), at(i / 16, ARCH_HALF_DEPTH + 0.06), 0.02);
   }
 
   // Climbing canes wander up each side and over the top.
@@ -59,13 +60,13 @@ export function buildArch(detail: Detail): BufferGeometry {
       const s = (i / 12) * reach;
       depth = Math.max(-0.5, Math.min(0.5, depth + between(r, -0.14, 0.14)));
       const next = at(fromLeft ? s : 1 - s, depth, between(r, 0.02, 0.07));
-      beam(last, next, 0.011 * (1.2 - (0.7 * i) / 12), VINE);
+      beam(last, next, 0.011 * (1.2 - (0.7 * i) / 12), VINE, Surface.plain);
       last = next;
     }
   }
 
-  const leafy = [2400, 1000, 380][detail];
-  for (let i = 0; i < 2400; i++) {
+  const leafy = [1500, 1500, 1150, 520][detail];
+  for (let i = 0; i < 1500; i++) {
     const s = r();
     const q = profile(s);
     const outward = between(r, -0.08, 0.2);
@@ -75,16 +76,16 @@ export function buildArch(detail: Detail): BufferGeometry {
       q.ny * 0.6 + between(r, -0.6, 0.6),
       between(r, -1.2, 1.2),
     );
-    const size = between(r, 0.058, 0.095) * [1, 1.35, 1.7][detail];
+    const size = between(r, 0.05, 0.078) * [1, 1, 1.1, 1.55][detail];
     const young = r() < 0.15 ? 0.6 : 0;
     const seed = Math.floor(r() * 1e9);
     if (i < leafy) {
-      addLeaf(b, { base, direction, size, young, ao: outward < 0 ? 0.55 : 0.9, flex: 0.12, seed }, detail === 0 ? 1 : detail);
+      addLeaf(b, { base, direction, size, young, ao: outward < 0 ? 0.55 : 0.9, flex: 0.12, seed }, detail);
     }
   }
 
   // Flowers come in loose clusters, as they do on a climber.
-  for (let c = 0; c < 110; c++) {
+  for (let c = 0; c < 120; c++) {
     const s = r();
     const depth = between(r, -ARCH_HALF_DEPTH - 0.1, ARCH_HALF_DEPTH + 0.1);
     const inside = r() < 0.2;
@@ -104,13 +105,14 @@ export function buildArch(detail: Detail): BufferGeometry {
         {
           center: at(fs, fd, inside ? -0.07 : between(r, 0.1, 0.22)),
           axis,
-          radius: between(r, 0.055, 0.085),
-          open: r() < 0.12 ? 0.15 : between(r, 0.65, 1),
+          radius: between(r, 0.042, 0.066),
+          open: r() < 0.12 ? 0.15 : between(r, 0.6, 1),
+          age: Math.max(0, r() - 0.6),
           ao: 0.95,
           flex: 0.12,
           seed: Math.floor(r() * 1e9),
         },
-        detail === 0 && i % 2 === 1 ? 1 : detail,
+        detail,
       );
     }
   }

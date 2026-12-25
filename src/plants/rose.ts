@@ -1,10 +1,10 @@
 /** The parts of a rose: bloom, leaf and cane. */
 import { Quaternion, Vector3 } from 'three';
-import type { PlantBuilder } from './builder';
+import { Surface, type PlantBuilder, type VertexInfo } from './builder';
 import { between, random } from './random';
 
-/** 0 is the close-up model, 1 is for a few metres away, 2 for farther off and for casting shadows. */
-export type Detail = 0 | 1 | 2;
+/** 0 is for arm's length, 1 for a few metres, 2 for the middle distance, 3 for beyond that. */
+export type Detail = 0 | 1 | 2 | 3;
 
 const UP = new Vector3(0, 1, 0);
 const GOLDEN_ANGLE = 2.399963;
@@ -19,10 +19,17 @@ export interface Bloom {
   radius: number;
   /** 0 is a tight bud, 1 a fully open flower. */
   open: number;
+  /** Past its best: fewer petals, lying flat around a boss of golden stamens. */
+  blown?: boolean;
+  /** 0 is fresh, 1 has petals browning at the rim. */
+  age: number;
   ao: number;
   flex: number;
   seed: number;
 }
+
+const ACROSS = [7, 5, 3, 2];
+const ALONG = [6, 4, 2, 1];
 
 /**
  * Petals sit on a golden-angle spiral, as they do on a real rose. Inner petals
@@ -33,92 +40,131 @@ export function addBloom(b: PlantBuilder, bloom: Bloom, detail: Detail): void {
   const r = random(bloom.seed);
   const turn = new Quaternion().setFromUnitVectors(UP, bloom.axis);
   const bud = bloom.open < 0.3;
-  const petals = bud ? [7, 4, 3][detail] : [22, 9, 5][detail];
-  const us = [5, 3, 2][detail];
-  const vs = [4, 2, 1][detail];
-  const p = new Vector3();
+  const petals = (bud ? [9, 7, 4, 3] : bloom.blown ? [15, 13, 8, 5] : [28, 23, 10, 5])[detail];
+  const us = ACROSS[detail];
+  const vs = ALONG[detail];
   const spin = r() * Math.PI * 2;
+  const p = new Vector3();
+  const place = (x: number, y: number, z: number) =>
+    p.set(x, y, z).multiplyScalar(bloom.radius).applyQuaternion(turn).add(bloom.center);
+  const hue = r();
 
   for (let i = 0; i < petals; i++) {
-    const t = i / (petals - 1);
-    const angle = spin + i * GOLDEN_ANGLE + between(r, -0.14, 0.14);
+    const step = i / (petals - 1);
+    const t = bloom.blown ? mix(0.52, 1, step) : step;
+    const angle = spin + i * GOLDEN_ANGLE + between(r, -0.17, 0.17);
     const spread = mix(0.34, 1, bloom.open);
-    const rim = mix(0.1, 0.96, Math.pow(t, 0.82)) * spread * between(r, 0.94, 1.05);
-    const height = mix(1.02, mix(1.05, 0.66, bloom.open), smooth(t)) * between(r, 0.95, 1.05);
-    const halfAngle = mix(1.75, detail === 0 ? 0.7 : 0.85, Math.pow(t, 0.55));
-    const curl = smooth(clamp01((t - 0.3) / 0.7)) * bloom.open;
+    const rim = mix(0.09, 0.97, Math.pow(t, 0.84)) * spread * between(r, 0.92, 1.06);
+    const outerHeight = bloom.blown ? 0.34 : mix(1.08, 0.62, bloom.open);
+    const height = mix(1.04, outerHeight, smooth(t)) * between(r, 0.92, 1.06);
+    const halfAngle = mix(1.8, [0.72, 0.72, 0.85, 0.9][detail], Math.pow(t, 0.55)) * between(r, 0.92, 1.08);
+    const curl = smooth(clamp01((t - 0.28) / 0.72)) * bloom.open * between(r, 0.6, 1.35);
     const closing = 0.42 * (1 - t);
     const wave = r() * 6.28;
-    const tone = between(r, 0.93, 1.04);
+    const ruffle = between(r, 0.012, 0.045) * t * bloom.open;
+    const lean = between(r, -0.05, 0.05) * t;
+    const tone = between(r, 0.92, 1.04);
     const rows: number[][] = [];
 
-    for (let vi = 0; vi <= vs; vi++) {
+    for (let ui = 0; ui <= us; ui++) {
       const row: number[] = [];
-      for (let ui = 0; ui <= us; ui++) {
+      for (let vi = 0; vi <= vs; vi++) {
         const u = (ui / us) * 2 - 1;
         const au = Math.abs(u);
         // Shorten the sides so the free edge is a rounded lobe with a slight point.
-        const v = (vi / vs) * (1 - 0.34 * Math.pow(au, 2.8) + 0.03 * (1 - au) * t);
-        const quarter = v * Math.PI * 0.5;
-        let radial = mix(0.05, rim, Math.pow(Math.sin(Math.min(quarter, Math.PI / 2)), 0.9));
+        const along = vi / vs;
+        const v = along * (1 - 0.34 * Math.pow(au, 2.8) + 0.04 * (1 - au) * t);
+        const quarter = Math.min(v * Math.PI * 0.5, Math.PI / 2);
+        let radial = mix(0.05, rim, Math.pow(Math.sin(quarter), 0.9));
         let y = height * (1 - Math.cos(quarter));
         radial *= 1 - closing * v * v;
         // One edge tucks under its neighbour, which gives the spiral seen from above.
-        radial += u * 0.045 * v * mix(0.8, 1.2, t);
-        const roll = clamp01((v - 0.62) / 0.38);
-        radial += curl * roll * roll * 0.16;
-        y -= curl * roll * roll * 0.24;
-        y += Math.sin(u * 4.2 + wave) * 0.022 * v * t;
+        radial += u * 0.05 * v * mix(0.8, 1.2, t);
+        const roll = clamp01((v - 0.6) / 0.4);
+        const side = clamp01((au - 0.55) / 0.45) * v;
+        radial += curl * (roll * roll * 0.17 + side * side * 0.06);
+        y -= curl * (roll * roll * 0.25 + side * side * 0.05);
+        y += (Math.sin(u * 4.2 + wave) + 0.5 * Math.sin(u * 9.1 + wave * 2)) * ruffle * v * v + lean * u * v;
         const width = halfAngle * (0.45 + 0.55 * Math.sin(Math.min(1, v * 1.3) * Math.PI * 0.5));
         const a = angle + u * width;
-        p.set(Math.cos(a) * radial, y - 0.2, Math.sin(a) * radial)
-          .multiplyScalar(bloom.radius)
-          .applyQuaternion(turn)
-          .add(bloom.center);
+        place(Math.cos(a) * radial, y - 0.2, Math.sin(a) * radial);
         // Light fades quickly between the petals and is brightest on the rims.
-        const depth = mix(0.22, 1, Math.pow(v, 1.5));
-        const light = depth * mix(0.82, 1, t) * tone * (1 + 0.1 * roll);
+        const depth = bloom.blown ? mix(0.62, 1, v) : mix(0.3, 1, Math.pow(v, 1.4));
         row.push(
           b.vertex(p, {
-            color: [light, light, light],
-            petal: 1,
-            ao: bloom.ao * mix(0.35, 1, v) * mix(0.8, 1, t),
+            color: [depth * mix(0.86, 1, t) * tone, bloom.age * mix(0.4, 1, t), hue],
+            ao: bloom.ao * mix(bloom.blown ? 0.7 : 0.4, 1, v) * mix(0.84, 1, t),
             flex: bloom.flex,
-            thin: mix(0.35, 0.95, t) * v,
+            thin: mix(0.4, 0.95, t) * mix(0.4, 1, v),
+            surface: Surface.petal,
+            u: ui / us,
+            v: along,
           }),
         );
       }
       rows.push(row);
     }
-    for (let vi = 0; vi < vs; vi++) {
-      for (let ui = 0; ui < us; ui++) {
-        b.quad(rows[vi][ui], rows[vi + 1][ui], rows[vi + 1][ui + 1], rows[vi][ui + 1]);
-      }
-    }
+    b.sheet(rows);
   }
 
+  if (bloom.blown && detail < 3) addStamens(b, bloom, detail, r, place, p);
+
   // Green sepals cup the base, and show most on a bud.
-  if (detail === 0 || (detail === 1 && bud)) {
-    const length = bud ? 0.75 : 0.62;
-    const out = bud ? 0.4 : 0.8;
+  if (detail < 2 || (detail === 2 && bud)) {
+    const out = bud ? 0.4 : 0.85;
     for (let i = 0; i < 5; i++) {
       const a = spin + (i / 5) * Math.PI * 2;
-      const at = (radial: number, y: number, da: number) =>
-        p.set(Math.cos(a + da) * radial, y, Math.sin(a + da) * radial)
-          .multiplyScalar(bloom.radius)
-          .applyQuaternion(turn)
-          .add(bloom.center);
-      const info = { color: SEPAL, petal: 0, ao: bloom.ao * 0.8, flex: bloom.flex, thin: 0.3 };
-      const root = b.vertex(at(0.03, -0.34, 0), info);
-      const left = b.vertex(at(out * 0.55, -0.18, -0.5), info);
-      const right = b.vertex(at(out * 0.55, -0.18, 0.5), info);
-      const tip = b.vertex(at(out, bud ? length * 0.6 : -0.22, 0), info);
+      const point = (radial: number, y: number, da: number, light: number) =>
+        b.vertex(place(Math.cos(a + da) * radial, y, Math.sin(a + da) * radial), {
+          color: [0.075 * light, 0.13 * light, 0.035 * light],
+          ao: bloom.ao * 0.8,
+          flex: bloom.flex,
+          thin: 0.3,
+          surface: Surface.plain,
+        });
+      const root = point(0.03, -0.34, 0, 0.8);
+      const left = point(out * 0.5, -0.19, -0.42, 1);
+      const right = point(out * 0.5, -0.19, 0.42, 1);
+      const tip = point(out, bud ? 0.46 : -0.24, 0, 1.2);
       b.quad(root, left, tip, right);
     }
   }
 }
 
-const SEPAL: [number, number, number] = [0.07, 0.13, 0.035];
+function addStamens(
+  b: PlantBuilder,
+  bloom: Bloom,
+  detail: Detail,
+  r: () => number,
+  place: (x: number, y: number, z: number) => Vector3,
+  p: Vector3,
+): void {
+  const info = (light: number): VertexInfo => ({
+    color: [0.72 * light, 0.42 * light, 0.045 * light],
+    ao: bloom.ao * 0.9,
+    flex: bloom.flex,
+    thin: 0.3,
+    surface: Surface.plain,
+  });
+  const count = [58, 26, 7][detail];
+  const wide = [0.02, 0.032, 0.09][detail];
+  for (let i = 0; i < count; i++) {
+    const a = i * GOLDEN_ANGLE;
+    const reach = 0.3 * Math.sqrt((i + 0.5) / count) * between(r, 0.85, 1.15);
+    const top = 0.14 - reach * 0.32 + between(r, -0.02, 0.03);
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    place(cos * reach * 0.35, -0.12, sin * reach * 0.35);
+    const root = b.vertex(p, info(0.45));
+    place(cos * reach - sin * wide, top, sin * reach + cos * wide);
+    const left = b.vertex(p, info(1.1));
+    place(cos * reach * 1.12, top + 0.03, sin * reach * 1.12);
+    const tip = b.vertex(p, info(0.8));
+    place(cos * reach + sin * wide, top, sin * reach - cos * wide);
+    const right = b.vertex(p, info(1.1));
+    b.quad(root, left, tip, right);
+  }
+}
 
 export interface Leaf {
   base: Vector3;
@@ -133,9 +179,10 @@ export interface Leaf {
   seed: number;
 }
 
-const MATURE: [number, number, number] = [0.036, 0.085, 0.022];
-const FRESH: [number, number, number] = [0.085, 0.15, 0.03];
-const BRONZE: [number, number, number] = [0.17, 0.07, 0.035];
+/** The leaf atlas is a grid of 4 by 3: single leaflets in the top two rows, whole sprigs below. */
+function atlas(cell: number, u: number, v: number): { u: number; v: number } {
+  return { u: ((cell % 4) + u) / 4, v: 1 - (Math.floor(cell / 4) + 1 - v) / 3 };
+}
 
 /** A rose leaf: five leaflets, two pairs and one at the tip. */
 export function addLeaf(b: PlantBuilder, leaf: Leaf, detail: Detail): void {
@@ -145,64 +192,73 @@ export function addLeaf(b: PlantBuilder, leaf: Leaf, detail: Detail): void {
   if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
   side.normalize();
   const up = new Vector3().crossVectors(side, along).normalize();
-  const shade = r();
-  const color = [0, 1, 2].map((i) =>
-    mix(mix(MATURE[i], FRESH[i], shade * 0.8), BRONZE[i], leaf.young * 0.6),
-  ) as [number, number, number];
+  const shade = between(r, 0.3, 0.66);
+  const color: [number, number, number] = [
+    shade * mix(0.85, 2.1, leaf.young),
+    shade * mix(1, 0.72, leaf.young),
+    shade * mix(0.95, 1.1, leaf.young),
+  ];
+  const info = (cell: number, u: number, v: number): VertexInfo => ({
+    color,
+    ao: leaf.ao,
+    flex: leaf.flex,
+    thin: 0.8,
+    surface: Surface.leaf,
+    ...atlas(cell, u, v),
+  });
 
-  const leaflet = (origin: Vector3, dir: Vector3, size: number) => {
-    const across = new Vector3().crossVectors(dir, up).normalize();
-    const fold = between(r, 0.1, 0.24);
-    const droop = between(r, 0.05, 0.3);
-    const at = (l: number, w: number) =>
-      origin
-        .clone()
-        .addScaledVector(dir, l * size)
-        .addScaledVector(across, w * size)
-        .addScaledVector(up, (Math.abs(w) * fold * 2 - l * l * droop) * size);
-    const info = (light: number) => ({
-      color: color.map((c) => c * light) as [number, number, number],
-      petal: 0,
-      ao: leaf.ao,
-      flex: leaf.flex,
-      thin: 0.75,
-    });
-    const root = b.vertex(at(0, 0), info(0.8));
-    const tip = b.vertex(at(1, 0), info(1.1));
-    if (detail !== 0) {
-      const left = b.vertex(at(0.45, -0.34), info(1));
-      const right = b.vertex(at(0.45, 0.34), info(1));
-      b.triangle(root, tip, left);
-      b.triangle(root, right, tip);
-      return;
+  /** One card from the atlas, folded along the midrib and drooping at the tip. */
+  const card = (origin: Vector3, dir: Vector3, length: number, cell: number, across: number, rows: number) => {
+    const right = new Vector3().crossVectors(dir, up).normalize();
+    const fold = between(r, 0.08, 0.26);
+    const droop = between(r, 0.04, 0.32);
+    const twist = between(r, -0.12, 0.12);
+    const grid: number[][] = [];
+    for (let j = 0; j <= rows; j++) {
+      const row: number[] = [];
+      const v = j / rows;
+      for (let i = 0; i <= across; i++) {
+        const u = i / across;
+        const w = u - 0.5;
+        const lift = Math.abs(w) * fold * 2 - v * v * droop + w * twist * v;
+        const at = origin
+          .clone()
+          .addScaledVector(dir, (v - 0.035) * length)
+          .addScaledVector(right, w * length)
+          .addScaledVector(up, lift * length);
+        row.push(b.vertex(at, info(cell, u, v)));
+      }
+      grid.push(row);
     }
-    const rib = b.vertex(at(0.5, 0), info(0.82));
-    const l1 = b.vertex(at(0.28, -0.31), info(1));
-    const l2 = b.vertex(at(0.66, -0.27), info(1.08));
-    const r1 = b.vertex(at(0.28, 0.31), info(1));
-    const r2 = b.vertex(at(0.66, 0.27), info(1.08));
-    b.triangle(root, rib, l1);
-    b.triangle(l1, rib, l2);
-    b.triangle(l2, rib, tip);
-    b.triangle(root, r1, rib);
-    b.triangle(r1, r2, rib);
-    b.triangle(r2, tip, rib);
+    b.sheet(grid);
   };
 
-  if (detail === 2) {
-    leaflet(leaf.base, along, leaf.size * 2.6);
+  const s = leaf.size;
+  if (detail >= 2) {
+    const cell = 8 + Math.floor(r() * 4);
+    card(leaf.base, along, s * 3.1, cell, detail === 2 ? 2 : 1, 1);
     return;
   }
-  const s = leaf.size;
-  for (const [offset, scale] of [[0.75, 0.8], [1.55, 0.95]] as const) {
+  const pick = () => (r() < 0.04 ? 6 + Math.floor(r() * 2) : Math.floor(r() * 6));
+  const across = 2;
+  const rows = detail === 0 ? 3 : 2;
+  const tip = leaf.base.clone().addScaledVector(along, 1.95 * s);
+  const stalk = (at: Vector3, w: number, v: number) =>
+    b.vertex(at.clone().addScaledVector(side, w * 0.0016), {
+      ...info(0, 0.5, v),
+      color: [0.11, 0.13, 0.05],
+      surface: Surface.plain,
+    });
+  b.quad(stalk(leaf.base, -1, 0), stalk(leaf.base, 1, 0), stalk(tip, 0.6, 1), stalk(tip, -0.6, 1));
+  for (const [offset, scale] of [[0.75, 0.8], [1.5, 0.95]] as const) {
     const joint = leaf.base.clone().addScaledVector(along, offset * s);
     for (const sign of [-1, 1]) {
       const dir = along.clone().multiplyScalar(0.55).addScaledVector(side, sign * 0.85);
-      dir.addScaledVector(up, between(r, -0.18, 0.12)).normalize();
-      leaflet(joint, dir, s * scale);
+      dir.addScaledVector(up, between(r, -0.2, 0.14)).normalize();
+      card(joint, dir, (s * scale) / 0.92, pick(), across, rows);
     }
   }
-  leaflet(leaf.base.clone().addScaledVector(along, 1.95 * s), along, s * 1.1);
+  card(tip, along, (s * 1.12) / 0.92, pick(), across, rows);
 }
 
 export type Curve = [Vector3, Vector3, Vector3];
@@ -226,11 +282,13 @@ export interface Tube {
   color: [number, number, number];
   ao: [number, number];
   flex: [number, number];
+  surface?: number;
 }
 
 export function addTube(b: PlantBuilder, tube: Tube, sides: number, segments: number): void {
-  const rings: number[][] = [];
   const p = new Vector3();
+  const rings: number[][] = [];
+  const length = tube.curve[0].distanceTo(tube.curve[2]);
   for (let i = 0; i <= segments; i++) {
     const t = i / segments;
     const center = pointOn(tube.curve, t);
@@ -239,7 +297,7 @@ export function addTube(b: PlantBuilder, tube: Tube, sides: number, segments: nu
     const other = new Vector3().crossVectors(along, side).normalize();
     const radius = mix(tube.radius[0], tube.radius[1], t);
     const ring: number[] = [];
-    for (let j = 0; j < sides; j++) {
+    for (let j = 0; j <= sides; j++) {
       const a = (j / sides) * Math.PI * 2;
       p.copy(center)
         .addScaledVector(side, Math.cos(a) * radius)
@@ -247,19 +305,31 @@ export function addTube(b: PlantBuilder, tube: Tube, sides: number, segments: nu
       ring.push(
         b.vertex(p, {
           color: tube.color,
-          petal: 0,
           ao: mix(tube.ao[0], tube.ao[1], t),
           flex: mix(tube.flex[0], tube.flex[1], t * t),
           thin: 0,
+          surface: tube.surface ?? Surface.plain,
+          u: j / sides,
+          v: (t * length) / 0.35,
         }),
       );
     }
     rings.push(ring);
   }
-  for (let i = 0; i < segments; i++) {
-    for (let j = 0; j < sides; j++) {
-      const k = (j + 1) % sides;
-      b.quad(rings[i][j], rings[i][k], rings[i + 1][k], rings[i + 1][j]);
-    }
-  }
+  b.sheet(rings);
+}
+
+/** A thorn: a small flat hook on the side of a cane. */
+export function addThorn(b: PlantBuilder, at: Vector3, out: Vector3, along: Vector3, ao: number, flex: number): void {
+  const info = (light: number): VertexInfo => ({
+    color: [0.24 * light, 0.075 * light, 0.045 * light],
+    ao,
+    flex,
+    thin: 0.2,
+    surface: Surface.plain,
+  });
+  const low = b.vertex(at.clone().addScaledVector(along, -0.004), info(0.7));
+  const high = b.vertex(at.clone().addScaledVector(along, 0.005), info(0.7));
+  const tip = b.vertex(at.clone().addScaledVector(out, 0.011).addScaledVector(along, -0.003), info(1.5));
+  b.triangle(low, tip, high);
 }

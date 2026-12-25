@@ -20,13 +20,29 @@ npm run preview  # serve the built site
 | Hurry | Hold Shift | |
 | Stop | Esc | Stop button |
 
+## Detail levels
+
+The garden is drawn by the computer or phone that opens the page, not by the one that serves it. It picks a level to suit that device's graphics card:
+
+| Level | For | Adds |
+| --- | --- | --- |
+| `ultra` | RTX 3080 and up, and similar | The finest flowers and leaves, long shadows, 130,000 tufts of grass |
+| `high` | Other graphics cards | A camera pass: crevice shading, sun glow, close-up blur; surface normals and reflections |
+| `medium` | Built-in graphics | |
+| `light` | Phones and tablets | |
+
+Add `?detail=ultra` (or any other level) to the address to choose one yourself. Sharpness drops a little on its own if frames run long.
+
 ## How it is put together
 
-Built with [Three.js](https://threejs.org), TypeScript and Vite. Nothing is modelled by hand or downloaded: every rose, leaf and arch is generated in code.
+Built with [Three.js](https://threejs.org), TypeScript and Vite. The plants are generated in code and textured with public domain photographs, listed in `public/textures/CREDITS.md`.
 
 - `src/world/terrain.ts` decides the height of the ground, where paths run and which variety grows where. It exists in TypeScript and GLSL, and the two must match. Rose colours are the `VARIETIES` list.
-- `src/plants/rose.ts` builds a bloom petal by petal, plus leaves and canes. `bush.ts` and `arch.ts` assemble them.
-- `src/plants/beds.ts` plants the field around the visitor. Near bushes are models at three levels of detail; far ones are cards photographed from the same models by `impostor.ts`.
-- `src/shaders/common.ts` holds the light, haze and wind that every material shares.
-- `src/garden.ts` sets up the scene and the quality tiers for desktops, integrated graphics and phones.
+- `src/plants/rose.ts` builds a bloom petal by petal, plus leaves, canes and thorns. `bush.ts` and `arch.ts` assemble them.
+- `src/plants/beds.ts` plants the field around the visitor. Near bushes are models at several levels of detail; far ones are cards photographed from the same models by `impostor.ts`.
+- `src/shaders/common.ts` holds the light, haze, wind and film response that every material shares.
+- `src/world/sky.ts` projects the photographed sky, which also lights the plants and colours the haze.
+- `src/camera-pass.ts` is the camera used at the two higher levels.
+- `src/quality.ts` defines the levels. `src/garden.ts` puts the scene together.
 - `src/visitor.ts` handles walking and looking.
+- `tools/build-textures.mjs` makes the files in `public/textures` from the original scans.

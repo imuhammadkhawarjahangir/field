@@ -1,7 +1,7 @@
 import { CanvasTexture, LinearMipmapLinearFilter, Mesh, PlaneGeometry, ShaderMaterial, type PerspectiveCamera } from 'three';
-import { HAZE_GLSL, OUTPUT_GLSL, UNIFORMS_GLSL } from '../shaders/common';
+import { DEVELOP_GLSL, HAZE_GLSL, OUTPUT_GLSL, UNIFORMS_GLSL } from '../shaders/common';
 import { heightAt } from './terrain';
-import { shared } from './uniforms';
+import { shaderSwitches, shared } from './uniforms';
 
 const DISTANCE = 9.5;
 
@@ -32,6 +32,7 @@ export class Title {
       new ShaderMaterial({
         transparent: true,
         depthWrite: false,
+        defines: { ...shaderSwitches },
         uniforms: { ...shared, uMap: { value: texture }, uOpacity: { value: 1 } },
         vertexShader: /* glsl */ `
           varying vec2 vUv;
@@ -46,6 +47,7 @@ export class Title {
           #include <common>
           ${UNIFORMS_GLSL}
           ${HAZE_GLSL}
+          ${DEVELOP_GLSL}
           uniform sampler2D uMap;
           uniform float uOpacity;
           varying vec2 vUv;
@@ -53,7 +55,7 @@ export class Title {
           void main() {
             float alpha = texture2D(uMap, vUv).a * uOpacity;
             if (alpha < 0.004) discard;
-            vec3 color = mix(vec3(0.95, 0.72, 0.62), vec3(1.5, 1.4, 1.25), smoothstep(0.0, 0.45, vUv.y));
+            vec3 color = mix(vec3(2.6, 1.9, 1.5), vec3(7.5, 6.9, 5.8), smoothstep(0.0, 0.4, vUv.y));
             gl_FragColor = vec4(applyHaze(color, vWorld), alpha);
             ${OUTPUT_GLSL}
           }

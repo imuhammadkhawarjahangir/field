@@ -3,16 +3,21 @@ import {
   CubeCamera,
   HalfFloatType,
   LinearFilter,
+  LinearMipmapLinearFilter,
   Mesh,
-  NoToneMapping,
+  NoBlending,
   Scene,
   ShaderMaterial,
   SphereGeometry,
   WebGLCubeRenderTarget,
+  type Texture,
   type WebGLRenderer,
 } from 'three';
-import { HAZE_GLSL, NOISE_GLSL, OUTPUT_GLSL, UNIFORMS_GLSL } from '../shaders/common';
-import { shared } from './uniforms';
+import { DEVELOP_GLSL, HAZE_GLSL, NOISE_GLSL, OUTPUT_GLSL, UNIFORMS_GLSL } from '../shaders/common';
+import { shaderSwitches, shared, SUN_AZIMUTH } from './uniforms';
+
+/** Where the sun is in the photograph, as a fraction of its width. */
+const SUN_U = 0.612;
 
 const SKY_VERTEX = /* glsl */ `
   varying vec3 vDir;
@@ -23,11 +28,57 @@ const SKY_VERTEX = /* glsl */ `
   }
 `;
 
-/** Early-morning sky with thin high cloud and three ridges of far hills. */
-function paintedSky(): ShaderMaterial {
-  return new ShaderMaterial({
+/**
+ * Projects the photograph of the sky onto a cube map, whose blurred copies then
+ * serve as haze and as reflections on leaves.
+ */
+function projectPhoto(renderer: WebGLRenderer, photo: Texture, size: number): Texture {
+  const target = new WebGLCubeRenderTarget(size, {
+    type: HalfFloatType,
+    minFilter: LinearMipmapLinearFilter,
+    magFilter: LinearFilter,
+    generateMipmaps: true,
+  });
+  const material = new ShaderMaterial({
+    side: BackSide,
+    blending: NoBlending,
+    uniforms: { uPhoto: { value: photo } },
+    vertexShader: SKY_VERTEX,
+    fragmentShader: /* glsl */ `
+      #include <common>
+      uniform sampler2D uPhoto;
+      varying vec3 vDir;
+      void main() {
+        vec3 dir = normalize(vDir);
+        float up = asin(clamp(dir.y, -1.0, 1.0));
+        // The photographed sun sits lower than ours. Lift the sky near the horizon to match.
+        float k = 1.0 - max(up, 0.0) / (0.5 * PI);
+        float at = (up - 0.173 * k * k) / (0.5 * PI);
+        // Below the photographed horizon there is only its colour, without detail to smear.
+        float vague = smoothstep(0.035, -0.01, at);
+        at = max(at, 0.012 + 0.03 * vague);
+        float around = ${SUN_U.toFixed(4)} + (atan(dir.x, -dir.z) - ${SUN_AZIMUTH.toFixed(4)}) / (2.0 * PI);
+        vec3 c = pow(textureLod(uPhoto, vec2(around, at), 5.5 * vague).rgb, vec3(2.2));
+        gl_FragColor = vec4(c / (1.0 - min(c, 0.985)), 1.0);
+      }
+    `,
+  });
+  const studio = new Scene();
+  studio.add(new Mesh(new SphereGeometry(1, 48, 32), material));
+  new CubeCamera(0.1, 200, target).update(renderer, studio);
+  material.dispose();
+  return target.texture;
+}
+
+/** The photographed sky, with ridges of wooded hills along the horizon. */
+export function createSky(renderer: WebGLRenderer, photo: Texture, size: number): Mesh {
+  shared.uSky.value = projectPhoto(renderer, photo, size);
+  shared.uHazeLevel.value = Math.log2(size / 12);
+
+  const material = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
+    defines: { ...shaderSwitches },
     uniforms: { ...shared },
     vertexShader: SKY_VERTEX,
     fragmentShader: /* glsl */ `
@@ -35,6 +86,7 @@ function paintedSky(): ShaderMaterial {
       ${UNIFORMS_GLSL}
       ${HAZE_GLSL}
       ${NOISE_GLSL}
+      ${DEVELOP_GLSL}
       varying vec3 vDir;
       float ridge(float a, float seed) {
         return 0.5 * sin(a * 3.0 + seed) + 0.3 * sin(a * 7.0 + seed * 2.3)
@@ -42,74 +94,35 @@ function paintedSky(): ShaderMaterial {
       }
       void main() {
         vec3 dir = normalize(vDir);
-        vec3 horizon = hazeColor(dir);
-        float h = max(dir.y, 0.0);
-        vec3 zenith = vec3(0.13, 0.29, 0.56);
-        vec3 color = mix(horizon, zenith, 1.0 - exp(-h * 3.4));
-
-        vec2 q = dir.xz / (h + 0.16);
-        float streak = fbm(q * vec2(0.55, 1.5) + fbm(q * 1.4) * 0.8);
-        float cloud = smoothstep(0.42, 0.78, streak) * smoothstep(0.03, 0.22, h);
-        float toSun = max(dot(dir, uSunDir), 0.0);
-        color = mix(color, mix(vec3(0.86, 0.88, 0.93), vec3(1.5, 1.16, 0.84), pow(toSun, 3.0)), cloud * 0.6);
-
-        color += uSunColor * (0.16 * pow(toSun, 7.0) + 0.32 * pow(toSun, 70.0));
-
-        float a = atan(dir.x, dir.z);
-        for (int i = 0; i < 3; i++) {
-          float k = float(i);
-          float top = mix(0.062, 0.02, k * 0.5) + ridge(a + k * 1.7, k * 2.9 + 0.8) * mix(0.024, 0.012, k * 0.5);
-          float cover = 1.0 - smoothstep(top - 0.0012, top + 0.0012, dir.y);
-          vec3 hill = mix(horizon * vec3(0.74, 0.8, 0.88), vec3(0.19, 0.27, 0.25), 0.12 + 0.2 * k);
-          hill = mix(horizon, hill, smoothstep(-0.03, top, dir.y) * 0.85 + 0.05);
-          color = mix(color, hill, cover);
+        vec3 color = textureLod(uSky, dir, 0.0).rgb;
+        if (dir.y < 0.13) {
+          // Morning mist lies along the horizon.
+          vec3 haze = hazeColor(dir);
+          color = mix(color, haze, smoothstep(0.13, 0.03, dir.y) * 0.8);
+          float a = atan(dir.x, dir.z);
+          float wide = max(fwidth(dir.y), 1e-5);
+          for (int i = 0; i < 4; i++) {
+            float k = float(i);
+            float far = 1.0 - k / 3.0;
+            float top = mix(0.016, 0.05, far) + ridge(a + k * 1.7, k * 2.9 + 0.8) * mix(0.009, 0.02, far);
+            // Treetops break up the outline of the nearer ridges.
+            float trees = valueNoise(vec2(a * 260.0, k * 9.0)) * 0.6 + valueNoise(vec2(a * 620.0, k * 5.0)) * 0.4;
+            top += trees * mix(0.0052, 0.0012, far);
+            float cover = 1.0 - smoothstep(top - wide, top + wide, dir.y);
+            vec3 wood = vec3(0.05, 0.075, 0.05) * (0.8 + 0.4 * trees);
+            vec3 hill = mix(haze, wood, mix(0.5, 0.1, far) * smoothstep(-0.03, top, dir.y));
+            color = mix(color, hill, cover);
+          }
         }
         gl_FragColor = vec4(color, 1.0);
-      }
-    `,
-  });
-}
-
-/** Paints the sky once into a cube map, then only looks it up and adds the sun. */
-export function createSky(renderer: WebGLRenderer, size: number): Mesh {
-  const dome = new SphereGeometry(1, 48, 32);
-  const target = new WebGLCubeRenderTarget(size, {
-    type: HalfFloatType,
-    minFilter: LinearFilter,
-    magFilter: LinearFilter,
-    generateMipmaps: false,
-  });
-  const studio = new Scene();
-  const painted = paintedSky();
-  studio.add(new Mesh(dome, painted));
-  const toneMapping = renderer.toneMapping;
-  renderer.toneMapping = NoToneMapping;
-  new CubeCamera(0.1, 200, target).update(renderer, studio);
-  renderer.toneMapping = toneMapping;
-  painted.dispose();
-
-  const material = new ShaderMaterial({
-    side: BackSide,
-    depthWrite: false,
-    uniforms: { ...shared, uSky: { value: target.texture } },
-    vertexShader: SKY_VERTEX,
-    fragmentShader: /* glsl */ `
-      #include <common>
-      ${UNIFORMS_GLSL}
-      ${NOISE_GLSL}
-      uniform samplerCube uSky;
-      varying vec3 vDir;
-      void main() {
-        vec3 dir = normalize(vDir);
-        vec3 color = textureCube(uSky, dir).rgb;
-        color += vec3(1.0, 0.9, 0.72) * smoothstep(0.99955, 0.9998, dot(dir, uSunDir)) * 9.0;
-        gl_FragColor = vec4(color, 1.0);
         ${OUTPUT_GLSL}
-        gl_FragColor.rgb += (hash12(gl_FragCoord.xy) - 0.5) / 160.0; // hides banding
+        #ifdef DIRECT
+          gl_FragColor.rgb += (hash12(gl_FragCoord.xy) - 0.5) / 160.0; // hides banding
+        #endif
       }
     `,
   });
-  const mesh = new Mesh(dome, material);
+  const mesh = new Mesh(new SphereGeometry(1, 48, 32), material);
   mesh.frustumCulled = false;
   mesh.renderOrder = 7;
   return mesh;

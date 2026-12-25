@@ -4,6 +4,8 @@ import '@fontsource/alegreya-sans/latin-700.css';
 import './style.css';
 import { MathUtils, Timer } from 'three';
 import { Garden } from './garden';
+import { pickLevel } from './quality';
+import { TextureError } from './textures';
 import { Visitor } from './visitor';
 import { fromPathGrid, PATH_SPACING_Z } from './world/terrain';
 import { Title } from './world/title';
@@ -20,8 +22,10 @@ const touch = matchMedia('(pointer: coarse)').matches;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 async function open(): Promise<void> {
-  await document.fonts.load('400 480px "Young Serif"', 'Field');
-  const garden = new Garden(canvas, touch);
+  const [garden] = await Promise.all([
+    Garden.create(canvas, pickLevel(touch)),
+    document.fonts.load('400 480px "Young Serif"', 'Field'),
+  ]);
   const visitor = new Visitor(canvas, find('thumb'), calm);
   if (calm) shared.uWind.value = 0.3;
 
@@ -95,8 +99,9 @@ async function open(): Promise<void> {
 
 open().catch((error: unknown) => {
   console.error(error);
-  lead.textContent =
-    'This garden is drawn with WebGL 2, and this browser could not start it. Turn on hardware acceleration in the browser settings, or open the page in another browser.';
+  lead.textContent = error instanceof TextureError
+    ? 'Some of the garden did not arrive. Check the connection, then reload the page.'
+    : 'This garden is drawn with WebGL 2, and this browser could not start it. Turn on hardware acceleration in the browser settings, or open the page in another browser.';
   enter.hidden = true;
   find('controls').hidden = true;
 });

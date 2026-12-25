@@ -8,13 +8,12 @@ import {
   Vector3,
 } from 'three';
 import { fromPathGrid, hash, heightAt, PALETTE, pathGrid, PATH_SPACING_X, PATH_SPACING_Z } from '../world/terrain';
-import { shared } from '../world/uniforms';
 import { ARCH_HALF_WIDTH, buildArch } from './arch';
-import { castOnly, plantDepthMaterial, plantMaterial } from './materials';
+import type { Band } from './beds';
+import { castOnly, plantDepthMaterial, plantMaterial, type Window4 } from './materials';
+import type { Detail } from './rose';
 
 const CAPACITY = 48;
-const CLOSE = 7;
-const MID = 15;
 const REACH = 135;
 const UP = new Vector3(0, 1, 0);
 
@@ -42,42 +41,37 @@ export function archAt(column: number, row: number): Arch | null {
 
 export class Arches {
   readonly group = new Group();
-  private readonly meshes: InstancedMesh[];
+  private readonly meshes: { mesh: InstancedMesh; from: number; until: number }[] = [];
   private readonly origin = new Vector3(Infinity, 0, 0);
   private standing: Arch[] = [];
 
-  constructor() {
-    const distant = buildArch(2);
-    const distantMaterial = plantMaterial([MID - 2, MID + 2, REACH - 25, REACH - 5]);
-    this.meshes = [
-      new InstancedMesh(buildArch(0), plantMaterial([-2, -1, CLOSE - 1, CLOSE + 1]), CAPACITY),
-      new InstancedMesh(buildArch(1), plantMaterial([CLOSE - 1, CLOSE + 1, MID - 2, MID + 2]), CAPACITY),
-      new InstancedMesh(distant, distantMaterial, CAPACITY),
-      new InstancedMesh(distant, distantMaterial, CAPACITY),
-    ];
-    const [close, mid, far, caster] = this.meshes;
-    close.instanceColor = new InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3);
-    for (const mesh of [mid, far, caster]) {
-      mesh.instanceColor = close.instanceColor;
-      mesh.instanceMatrix = close.instanceMatrix;
-    }
-    castOnly(caster, plantDepthMaterial());
-    for (const mesh of this.meshes) {
+  constructor(bands: Band[], shadowRadius: number) {
+    const matrices = new InstancedBufferAttribute(new Float32Array(CAPACITY * 16), 16);
+    const colors = new InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3);
+    const add = (detail: Detail, window: Window4, caster: boolean) => {
+      const mesh = new InstancedMesh(buildArch(detail), plantMaterial(window), CAPACITY);
+      mesh.instanceMatrix = matrices;
+      mesh.instanceColor = colors;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
+      if (caster) castOnly(mesh, plantDepthMaterial(window));
+      this.meshes.push({ mesh, from: window[0], until: window[3] });
       this.group.add(mesh);
+    };
+    // Arches are bigger than bushes, so each model has to hold up for longer.
+    let from = -2;
+    for (const { detail, until } of bands) {
+      const end = detail === 3 ? REACH : until * 1.5 + 1;
+      add(detail, [from, from + 1, detail === 3 ? REACH - 25 : end, detail === 3 ? REACH - 5 : end + 1], false);
+      from = end - 1;
     }
+    add(3, [-1, 0, 0, shadowRadius + 8], true);
   }
 
   update(player: Vector3): void {
-    let nearest = Infinity;
-    for (const arch of this.standing) {
-      nearest = Math.min(nearest, Math.hypot(arch.x - player.x, arch.z - player.z));
-    }
-    this.meshes[0].visible = nearest < CLOSE + 1;
-    this.meshes[1].visible = nearest < MID + 2;
-    this.meshes[3].visible = nearest < shared.uShadowRadius.value + 6;
+    const away = this.standing.map((arch) => Math.hypot(arch.x - player.x, arch.z - player.z));
+    for (const { mesh, from, until } of this.meshes) mesh.visible = away.some((d) => d >= from && d <= until);
     if (Math.hypot(this.origin.x - player.x, this.origin.z - player.z) < 8) return;
     this.origin.copy(player);
 
@@ -93,7 +87,7 @@ export class Arches {
     }
     this.standing.length = Math.min(this.standing.length, CAPACITY);
     const matrix = new Matrix4();
-    const { instanceMatrix, instanceColor } = this.meshes[0];
+    const { instanceMatrix, instanceColor } = this.meshes[0].mesh;
     this.standing.forEach((arch, i) => {
       matrix
         .compose(
@@ -106,7 +100,7 @@ export class Arches {
     });
     instanceMatrix.needsUpdate = true;
     instanceColor!.needsUpdate = true;
-    for (const mesh of this.meshes) mesh.count = this.standing.length;
+    for (const { mesh } of this.meshes) mesh.count = this.standing.length;
   }
 
   /** Keeps the visitor from walking through the timber sides. */

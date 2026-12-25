@@ -7,9 +7,9 @@ import {
   ShaderMaterial,
 } from 'three';
 import { random } from '../plants/random';
-import { FOLIAGE_LIGHT_GLSL, HAZE_GLSL, OUTPUT_GLSL, UNIFORMS_GLSL } from '../shaders/common';
+import { DEVELOP_GLSL, HAZE_GLSL, LIGHT_GLSL, NOISE_GLSL, OUTPUT_GLSL, UNIFORMS_GLSL } from '../shaders/common';
 import { TERRAIN_GLSL } from './terrain';
-import { shared } from './uniforms';
+import { shaderSwitches, shared } from './uniforms';
 
 /** Loose petals: most lying on the ground, the rest coming down on the wind. */
 export function createPetals(count: number, falling: number, tile: number): Mesh {
@@ -45,9 +45,11 @@ export function createPetals(count: number, falling: number, tile: number): Mesh
 
   const material = new ShaderMaterial({
     side: DoubleSide,
+    defines: { ...shaderSwitches },
     uniforms: { ...shared, uTile: { value: tile } },
     vertexShader: /* glsl */ `
       ${UNIFORMS_GLSL}
+      ${NOISE_GLSL}
       ${TERRAIN_GLSL}
       attribute vec4 aSeed;
       attribute float aFall;
@@ -55,6 +57,8 @@ export function createPetals(count: number, falling: number, tile: number): Mesh
       varying vec3 vWorld;
       varying vec3 vNormalW;
       varying vec3 vColor;
+      varying float vShade;
+      varying vec2 vAt;
       mat3 rotation(vec3 axis, float a) {
         float c = cos(a), s = sin(a), k = 1.0 - c;
         return mat3(
@@ -72,7 +76,7 @@ export function createPetals(count: number, falling: number, tile: number): Mesh
         vec2 p = local + floor((uPlayer.xz - local) / uTile + 0.5) * uTile;
         float reach = length(p - uPlayer.xz);
         float clear = pathDistance(p) - PATH_HALF_WIDTH;
-        float size = mix(0.026, 0.042, aSeed.z) * (1.0 - smoothstep(uTile * 0.38, uTile * 0.49, reach));
+        float size = mix(0.02, 0.036, aSeed.z) * (1.0 - smoothstep(uTile * 0.38, uTile * 0.49, reach));
         // Petals gather at the edges of the path, under the bushes that dropped them.
         float gather = mix(smoothstep(-1.2, -0.1, clear), 1.0, aFall);
         if (aSeed.w > 0.12 + gather) size = 0.0;
@@ -88,6 +92,10 @@ export function createPetals(count: number, falling: number, tile: number): Mesh
         vWorld = world;
         vec2 from = p + (aSeed.zw - 0.5) * 7.0;
         vColor = varietyColor(from) * (0.8 + 0.25 * aSeed.x);
+        // Some of those on the ground have been there for days.
+        vColor = mix(vColor, vec3(0.2, 0.11, 0.05), (1.0 - aFall) * smoothstep(0.55, 1.0, aSeed.x) * 0.7);
+        vShade = cloudShade(p) * mix(mix(0.6, 0.2, smoothstep(-0.8, 0.3, clear)), 1.0, aFall);
+        vAt = position.xz;
         gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
       }
     `,
@@ -95,13 +103,17 @@ export function createPetals(count: number, falling: number, tile: number): Mesh
       #include <common>
       ${UNIFORMS_GLSL}
       ${HAZE_GLSL}
-      ${FOLIAGE_LIGHT_GLSL}
+      ${LIGHT_GLSL}
+      ${DEVELOP_GLSL}
+      uniform sampler2D uPetal;
+      varying float vShade;
+      varying vec2 vAt;
       varying vec3 vWorld;
       varying vec3 vNormalW;
       varying vec3 vColor;
       void main() {
         vec3 n = normalize(vNormalW) * (gl_FrontFacing ? 1.0 : -1.0);
-        vec3 color = lightFoliage(vColor, n, normalize(cameraPosition - vWorld), 0.9, 0.7, 0.8, 0.02);
+        vec3 color = lightFoliage(vColor * texture2D(uPetal, vAt + 0.5).r * 1.16, n, normalize(cameraPosition - vWorld), 0.85, vShade, 0.8, 0.6, 1.0, 0.5);
         gl_FragColor = vec4(applyHaze(color, vWorld), 1.0);
         ${OUTPUT_GLSL}
       }
